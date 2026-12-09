@@ -17,6 +17,7 @@ import {
   cleanTagForDb,
   addDeletedSyncId,
   addDeletedSyncIds,
+  stripEncryptedNotePlaintext,
 } from './db';
 import type {
   Note,
@@ -29,6 +30,7 @@ import type {
   ViewFilter,
   SyncConfig,
   KanbanStatus,
+  E2EEConfig,
 } from './types';
 import { Sidebar } from './components/Sidebar';
 import { NoteList } from './components/NoteList';
@@ -58,15 +60,16 @@ import type { RemotePublishedNote } from './components/PublicReaderView';
 import { PublicWikiReaderView } from './components/PublicWikiReaderView';
 import { PublishWikiModal } from './components/Modals/PublishWikiModal';
 import type { WikiBundle, WikiNoteItem } from './types/wiki';
-import { decodePublishCipher } from './services/publishCipher';
+import { decodePublishLink } from './services/publishLinkCodec';
 import {
   fetchPublishedNoteFromGAS,
   publishNoteToGAS,
   unpublishNoteFromGAS,
   fetchPublishedWikiFromGAS,
   unpublishWikiFromGAS,
+  resolvePublishToken,
 } from './services/gas';
-import { executeSync, exportAllData, importData } from './services/sync';
+import { executeSync, exportAllData, importData, isSyncBlockedByKdfUpgrade } from './services/sync';
 import {
   isVaultUnlocked,
   lockVault,
@@ -86,7 +89,7 @@ import {
 } from './utils/export';
 import { ExportNoteModal } from './components/Modals/ExportNoteModal';
 import { ExportFolderModal } from './components/Modals/ExportFolderModal';
-import { markdownToHtml } from './utils/markdown';
+import { markdownToHtml, sanitizeHtml } from './utils/markdown';
 import { normalizeTitle } from './utils/wikilinks';
 import { getTemplates, renderTemplateContent } from './services/templates';
 import { QalamIcon } from './components/icons/QalamIcon';
@@ -257,6 +260,8 @@ export default function App() {
   });
 
   // Check URL query parameters and hash for public reader mode (?k=<cipher> or ?w=<cipher>)
+  const fetchedGasRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     let isCancelled = false;
 
@@ -304,7 +309,7 @@ export default function App() {
       }
 
       if (cipher) {
-        const decoded = decodePublishCipher(cipher);
+        const decoded = decodePublishLink(cipher);
         if (decoded && decoded.id) {
           // 1. Interactive Wiki Reader Flow
           if (decoded.isWiki || isExplicitWiki) {
@@ -320,6 +325,11 @@ export default function App() {
             }
 
             if (decoded.gasUrl) {
+              const gasKey = `wiki:${decoded.id}:${decoded.gasUrl}`;
+              if (fetchedGasRef.current.has(gasKey)) {
+                return;
+              }
+              fetchedGasRef.current.add(gasKey);
               try {
                 const remoteWiki = await fetchPublishedWikiFromGAS(decoded.gasUrl, decoded.id);
                 if (isCancelled) return;
@@ -360,7 +370,7 @@ export default function App() {
               // Local preview fallback
               const localFolder = folders.find((f) => f.id === decoded.id);
               const folderNotes = notes.filter(
-                (n) => !n.is_deleted && (n.folder_id === decoded.id || localFolder?.id === n.folder_id)
+                (n) => !n.is_deleted && !n.is_encrypted && (n.folder_id === decoded.id || localFolder?.id === n.folder_id)
               );
               const wikiNotes: WikiNoteItem[] = folderNotes.map((n) => ({
                 id: n.id,
@@ -369,7 +379,7 @@ export default function App() {
                 slug: n.title.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/[\s_-]+/g, '-'),
                 body: n.body,
                 body_html: n.body_html,
-                html: n.body_html || markdownToHtml(n.body),
+                html: n.body_html ? sanitizeHtml(n.body_html) : markdownToHtml(n.body),
                 tags: n.tags,
                 created_time: n.created_time,
                 updated_time: n.updated_time,
@@ -416,6 +426,11 @@ export default function App() {
           }
 
           if (decoded.gasUrl) {
+            const gasKey = `note:${decoded.id}:${decoded.gasUrl}`;
+            if (fetchedGasRef.current.has(gasKey)) {
+              return;
+            }
+            fetchedGasRef.current.add(gasKey);
             try {
               const remote = await fetchPublishedNoteFromGAS(decoded.gasUrl, decoded.id);
               if (isCancelled) return;
@@ -504,7 +519,7 @@ export default function App() {
       window.removeEventListener('hashchange', checkUrlForReader);
       window.removeEventListener('popstate', checkUrlForReader);
     };
-  }, [settings.language]);
+  }, [settings.language, folders, notes, settings.gas.author_name]);
 
   // Initial Load from Dexie.js
   const loadData = useCallback(async () => {
@@ -532,15 +547,12 @@ export default function App() {
       const loadedTags = await db.tags.toArray();
 
       const initialUnlocked = isVaultUnlocked();
-      const sanitizedNotes = loadedNotes.map((n) => {
-        if (n.is_encrypted && !initialUnlocked && n.encrypted_data) {
-          return { ...n, body: '' };
-        }
-        return n;
-      });
+      const loadedStateNotes = initialUnlocked
+        ? (await decryptAllEncryptedNotesInDb()).updatedNotes
+        : loadedNotes.map((n) => stripEncryptedNotePlaintext(n));
 
       setFolders(loadedFolders);
-      setNotes(sanitizedNotes);
+      setNotes(loadedStateNotes);
       setTags(loadedTags);
 
       // Select first folder if none selected or if previous selectedFolderId was deleted
@@ -562,11 +574,17 @@ export default function App() {
 
       // Background check for legacy inline base64 attachments to ensure lean IndexedDB scalability
       setTimeout(() => {
-        migrateAllNotesInlineAttachments().then(({ migratedNotesCount, totalSavedBytes }) => {
+        migrateAllNotesInlineAttachments().then(async ({ migratedNotesCount, totalSavedBytes }) => {
           if (migratedNotesCount > 0) {
             const savedKb = Math.round(totalSavedBytes / 1024);
             console.log(`[Qalam] Migrated ${migratedNotesCount} notes with legacy inline media to native Blobs, saving ~${savedKb} KB.`);
-            db.notes.toArray().then((refreshed) => setNotes(refreshed));
+            if (isVaultUnlocked()) {
+              const decRes = await decryptAllEncryptedNotesInDb();
+              setNotes(decRes.updatedNotes);
+            } else {
+              const refreshed = await db.notes.toArray();
+              setNotes(refreshed.map((n) => stripEncryptedNotePlaintext(n)));
+            }
           }
         }).catch(() => {});
       }, 2500);
@@ -609,7 +627,9 @@ export default function App() {
       const timeoutMs = autoLockMinutes * 60 * 1000;
       if (elapsed >= timeoutMs) {
         lockVault();
+        globalSearchEngine.clear();
         setVaultUnlocked(false);
+        setNotes((prev) => prev.map((n) => stripEncryptedNotePlaintext(n)));
         const lockNotice =
           settings.language === 'id'
             ? `🔒 Brankas dikunci otomatis karena tidak ada aktivitas (${autoLockMinutes} menit)`
@@ -688,9 +708,13 @@ export default function App() {
   const requestAutoPublishToGAS = useCallback(
     (targetNote: Note) => {
       if (!targetNote.published_info?.is_published) return;
+      if (targetNote.published_info?.is_encrypted) return;
       if (settings.gas?.auto_update_on_edit === false) return;
       const targetGasUrl = targetNote.published_info?.gas_url || settings.gas?.web_app_url;
       if (!targetGasUrl || targetGasUrl.trim() === '') return;
+
+      const token = resolvePublishToken(settings.gas, targetGasUrl, settings.sync);
+      if (!token) return;
 
       if (autoPublishDebounceTimerRef.current) {
         clearTimeout(autoPublishDebounceTimerRef.current);
@@ -699,7 +723,10 @@ export default function App() {
       autoPublishDebounceTimerRef.current = setTimeout(async () => {
         try {
           const author = targetNote.published_info?.author_name || settings.gas?.author_name || (settings.language === 'id' ? 'Anonim' : 'Anonymous');
-          const res = await publishNoteToGAS(targetNote, targetGasUrl, author);
+          const res = await publishNoteToGAS(targetNote, targetGasUrl, author, {
+            token,
+            disableCopy: targetNote.published_info?.disable_copy,
+          });
           if (res.success) {
             const now = Date.now();
             await db.notes.update(targetNote.id, {
@@ -718,8 +745,67 @@ export default function App() {
         }
       }, 3500);
     },
-    [settings.gas?.auto_update_on_edit, settings.gas?.web_app_url, settings.gas?.author_name, settings.language]
+    [settings.gas, settings.sync, settings.language]
   );
+
+  // Persist a note update: keep plaintext only in state for encrypted notes, store stripped envelope in IndexedDB
+  const persistUpdatedNote = async (currentNote: Note, updatedFields: Partial<Note>): Promise<Note> => {
+    const isEncrypted = Boolean(currentNote.is_encrypted || updatedFields.is_encrypted);
+    const vaultUnlocked = isVaultUnlocked() && Boolean(getSessionMasterKey()) && Boolean(settings.e2ee.salt);
+
+    let nextUpdatedTime =
+      typeof updatedFields.updated_time === 'number' ? updatedFields.updated_time : Date.now();
+
+    if (isEncrypted && !vaultUnlocked) {
+      // Content fields cannot be modified while vault is locked
+      const touchesContent =
+        updatedFields.body !== undefined ||
+        updatedFields.title !== undefined ||
+        updatedFields.body_html !== undefined ||
+        updatedFields.kanban_data !== undefined ||
+        updatedFields.tags !== undefined ||
+        updatedFields.attachments !== undefined;
+
+      if (touchesContent) {
+        console.warn('Cannot update content of encrypted note while vault is locked.');
+        setIsUnlockVaultOpen(true);
+        return currentNote;
+      }
+
+      // Metadata-only update while locked (e.g. folder_id, order, is_favorite, is_pinned, is_deleted)
+      // MUST preserve existing updated_time so AES-GCM v2 AAD `${note.id}|${updated_time}` remains intact!
+      nextUpdatedTime = currentNote.updated_time;
+    }
+
+    const updatedNote: Note = cleanNoteForDb({
+      ...currentNote,
+      ...updatedFields,
+      updated_time: nextUpdatedTime,
+      sync_status: 'pending',
+    });
+
+    if (updatedNote.is_encrypted) {
+      if (vaultUnlocked) {
+        const masterKey = getSessionMasterKey();
+        if (masterKey) {
+          try {
+            const enc = await encryptNotePayloadForSync(updatedNote, settings.e2ee.salt, masterKey);
+            updatedNote.encrypted_data = enc;
+          } catch (e) {
+            console.error('Critical: Failed to encrypt note payload for sync:', e);
+            throw e;
+          }
+        }
+      }
+      setNotes((prev) => prev.map((n) => (n.id === currentNote.id ? updatedNote : n)));
+      await db.notes.put(stripEncryptedNotePlaintext(updatedNote));
+    } else {
+      setNotes((prev) => prev.map((n) => (n.id === currentNote.id ? updatedNote : n)));
+      await db.notes.put(updatedNote);
+    }
+
+    return updatedNote;
+  };
 
   // Handle Note Update in Dexie & State
   const handleUpdateNote = async (updatedFields: Partial<Note>) => {
@@ -728,27 +814,7 @@ export default function App() {
     const currentNote = notes.find((n) => n.id === selectedNoteId);
     if (!currentNote) return;
 
-    const updatedNote: Note = cleanNoteForDb({
-      ...currentNote,
-      ...updatedFields,
-      updated_time: Date.now(),
-      sync_status: 'pending',
-    });
-
-    if (updatedNote.is_encrypted && isVaultUnlocked() && settings.e2ee.salt) {
-      const masterKey = getSessionMasterKey();
-      if (masterKey) {
-        try {
-          const enc = await encryptNotePayloadForSync(updatedNote, settings.e2ee.salt, masterKey);
-          updatedNote.encrypted_data = enc;
-        } catch (e) {
-          console.warn('Could not pre-encrypt note payload:', e);
-        }
-      }
-    }
-
-    setNotes((prev) => prev.map((n) => (n.id === selectedNoteId ? updatedNote : n)));
-    await db.notes.put(updatedNote);
+    const updatedNote = await persistUpdatedNote(currentNote, updatedFields);
     requestAutoSync(5000);
 
     // Auto-update to web if note is published
@@ -762,27 +828,12 @@ export default function App() {
     const currentNote = notes.find((n) => n.id === noteId);
     if (!currentNote) return;
 
-    const updatedNote: Note = cleanNoteForDb({
-      ...currentNote,
-      ...updatedFields,
-      updated_time: Date.now(),
-      sync_status: 'pending',
-    });
-
-    if (updatedNote.is_encrypted && isVaultUnlocked() && settings.e2ee.salt) {
-      const masterKey = getSessionMasterKey();
-      if (masterKey) {
-        try {
-          const enc = await encryptNotePayloadForSync(updatedNote, settings.e2ee.salt, masterKey);
-          updatedNote.encrypted_data = enc;
-        } catch (e) {
-          console.warn('Could not pre-encrypt note payload:', e);
-        }
-      }
+    if (currentNote.is_encrypted && !isVaultUnlocked()) {
+      setIsUnlockVaultOpen(true);
+      return;
     }
 
-    setNotes((prev) => prev.map((n) => (n.id === noteId ? updatedNote : n)));
-    await db.notes.put(updatedNote);
+    const updatedNote = await persistUpdatedNote(currentNote, updatedFields);
     requestAutoSync(5000);
 
     if (updatedNote.published_info?.is_published) {
@@ -941,15 +992,22 @@ export default function App() {
     requestAutoSync(5000);
   };
 
+  const updateNoteMetadataSafe = async (noteId: string, fields: Partial<Note>) => {
+    const target = notes.find((n) => n.id === noteId);
+    if (!target) {
+      await db.notes.update(noteId, { ...fields, sync_status: 'pending' });
+      return;
+    }
+    const canReencrypt =
+      !target.is_encrypted || (isVaultUnlocked() && Boolean(getSessionMasterKey()) && Boolean(settings.e2ee.salt));
+    const nextUpdatedTime = canReencrypt ? Date.now() : target.updated_time;
+    await persistUpdatedNote(target, { ...fields, updated_time: nextUpdatedTime });
+  };
+
   // Toggle To-do Completion
   const handleToggleTodo = async (noteId: string, currentCompleted: number) => {
     const nextCompleted = currentCompleted ? 0 : Date.now();
-    setNotes((prev) =>
-      prev.map((n) =>
-        n.id === noteId ? { ...n, todo_completed: nextCompleted, updated_time: Date.now(), sync_status: 'pending' } : n
-      )
-    );
-    await db.notes.update(noteId, { todo_completed: nextCompleted, updated_time: Date.now(), sync_status: 'pending' });
+    await updateNoteMetadataSafe(noteId, { todo_completed: nextCompleted });
     requestAutoSync(1000);
 
     const currentNote = notes.find((n) => n.id === noteId);
@@ -960,40 +1018,36 @@ export default function App() {
 
   // Toggle Star / Favorite
   const handleToggleStar = async (noteId: string, currentStar: boolean) => {
-    const nextStar = !currentStar;
-    setNotes((prev) =>
-      prev.map((n) =>
-        n.id === noteId ? { ...n, is_favorite: nextStar, updated_time: Date.now(), sync_status: 'pending' } : n
-      )
-    );
-    await db.notes.update(noteId, { is_favorite: nextStar, updated_time: Date.now(), sync_status: 'pending' });
+    await updateNoteMetadataSafe(noteId, { is_favorite: !currentStar });
     requestAutoSync(1000);
   };
 
   // Toggle Pin
   const handleTogglePin = async (noteId: string, currentPin: boolean) => {
-    const nextPin = !currentPin;
-    setNotes((prev) =>
-      prev.map((n) =>
-        n.id === noteId ? { ...n, is_pinned: nextPin, updated_time: Date.now(), sync_status: 'pending' } : n
-      )
-    );
-    await db.notes.update(noteId, { is_pinned: nextPin, updated_time: Date.now(), sync_status: 'pending' });
+    await updateNoteMetadataSafe(noteId, { is_pinned: !currentPin });
     requestAutoSync(1000);
   };
 
   // Duplicate Note
   const handleDuplicateNote = async (note: Note) => {
+    if (note.is_encrypted && !isVaultUnlocked()) {
+      setIsUnlockVaultOpen(true);
+      return;
+    }
     const dupId = 'note-' + Date.now();
-    const dupNote: Note = {
+    const now = Date.now();
+    let dupNote: Note = cleanNoteForDb({
       ...note,
       id: dupId,
       title: `${note.title} (Copy)`,
-      created_time: Date.now(),
-      updated_time: Date.now(),
+      created_time: now,
+      updated_time: now,
       sync_status: 'pending',
-    };
-    await db.notes.add(dupNote);
+    });
+    if (dupNote.is_encrypted && settings.e2ee.salt && getSessionMasterKey()) {
+      dupNote.encrypted_data = await encryptNotePayloadForSync(dupNote, settings.e2ee.salt, getSessionMasterKey()!);
+    }
+    await db.notes.add(dupNote.is_encrypted ? stripEncryptedNotePlaintext(dupNote) : dupNote);
     setNotes((prev) => [dupNote, ...prev]);
     setSelectedNoteId(dupId);
     requestAutoSync(800);
@@ -1047,11 +1101,7 @@ export default function App() {
       cancelLabel: isId ? 'Batal' : 'Cancel',
       isDanger: true,
       onConfirm: async () => {
-        const now = Date.now();
-        setNotes((prev) =>
-          prev.map((n) => (n.id === noteId ? { ...n, is_deleted: true, updated_time: now, sync_status: 'pending' } : n))
-        );
-        await db.notes.update(noteId, { is_deleted: true, updated_time: now, sync_status: 'pending' });
+        await updateNoteMetadataSafe(noteId, { is_deleted: true });
         requestAutoSync(800);
 
         // Pick next active note
@@ -1067,11 +1117,7 @@ export default function App() {
 
   // Restore Note from Trash
   const handleRestoreNote = async (noteId: string) => {
-    const now = Date.now();
-    setNotes((prev) =>
-      prev.map((n) => (n.id === noteId ? { ...n, is_deleted: false, updated_time: now, sync_status: 'pending' } : n))
-    );
-    await db.notes.update(noteId, { is_deleted: false, updated_time: now, sync_status: 'pending' });
+    await updateNoteMetadataSafe(noteId, { is_deleted: false });
     requestAutoSync(800);
   };
 
@@ -1097,7 +1143,9 @@ export default function App() {
       isDanger: true,
       onConfirm: async () => {
         if (note.published_info?.is_published) {
-          unpublishNoteFromGAS(noteId, note.published_info.gas_url || settings.gas.web_app_url);
+          const targetUrl = note.published_info.gas_url || settings.gas.web_app_url;
+          const token = resolvePublishToken(settings.gas, targetUrl, settings.sync);
+          unpublishNoteFromGAS(noteId, targetUrl, token);
         }
         setNotes((prev) => prev.filter((n) => n.id !== noteId));
         await db.notes.delete(noteId);
@@ -1138,7 +1186,9 @@ export default function App() {
       onConfirm: async () => {
         for (const n of trashed) {
           if (n.published_info?.is_published) {
-            unpublishNoteFromGAS(n.id, n.published_info.gas_url || settings.gas.web_app_url);
+            const targetUrl = n.published_info.gas_url || settings.gas.web_app_url;
+            const token = resolvePublishToken(settings.gas, targetUrl, settings.sync);
+            unpublishNoteFromGAS(n.id, targetUrl, token);
           }
           await db.notes.delete(n.id);
           await addDeletedSyncId(n.id);
@@ -1252,19 +1302,25 @@ export default function App() {
 
         // Auto-unpublish Wiki from Google Sheets to clean up sheet tab
         if (targetFolder.published_info?.is_published) {
+          const targetUrl = targetFolder.published_info.gas_url || settings.gas.web_app_url;
+          const token = resolvePublishToken(settings.gas, targetUrl, settings.sync);
           unpublishWikiFromGAS(
             targetFolder.id,
             targetFolder.title,
-            targetFolder.published_info.gas_url || settings.gas.web_app_url
+            targetUrl,
+            token
           );
         }
         for (const fId of allFolderIdsToDelete) {
           const fObj = folders.find((f) => f.id === fId);
           if (fObj?.published_info?.is_published && fId !== targetFolder.id) {
+            const targetUrl = fObj.published_info.gas_url || settings.gas.web_app_url;
+            const token = resolvePublishToken(settings.gas, targetUrl, settings.sync);
             unpublishWikiFromGAS(
               fId,
               fObj.title,
-              fObj.published_info.gas_url || settings.gas.web_app_url
+              targetUrl,
+              token
             );
           }
         }
@@ -1272,7 +1328,9 @@ export default function App() {
         // Auto-unpublish published notes inside to delete rows from Google Sheets
         for (const n of notesInside) {
           if (n.published_info?.is_published) {
-            unpublishNoteFromGAS(n.id, n.published_info.gas_url || settings.gas.web_app_url);
+            const targetUrl = n.published_info.gas_url || settings.gas.web_app_url;
+            const token = resolvePublishToken(settings.gas, targetUrl, settings.sync);
+            unpublishNoteFromGAS(n.id, targetUrl, token);
           }
         }
 
@@ -1329,16 +1387,13 @@ export default function App() {
     const note = notes.find((n) => n.id === noteId);
     if (!note || note.folder_id === targetFolderId) return;
 
-    const updatedTime = Date.now();
-    const updatedNote: Note = cleanNoteForDb({
-      ...note,
+    // Preserve updated_time if locked+encrypted so v2 AAD stays valid; bump & re-encrypt when unlocked
+    const canReencrypt = !note.is_encrypted || (isVaultUnlocked() && Boolean(getSessionMasterKey()) && Boolean(settings.e2ee.salt));
+    const nextUpdatedTime = canReencrypt ? Date.now() : note.updated_time;
+    await persistUpdatedNote(note, {
       folder_id: targetFolderId,
-      updated_time: updatedTime,
-      sync_status: 'pending',
+      updated_time: nextUpdatedTime,
     });
-
-    setNotes((prev) => prev.map((n) => (n.id === noteId ? updatedNote : n)));
-    await db.notes.put(updatedNote);
     requestAutoSync(5000);
   };
 
@@ -1435,19 +1490,11 @@ export default function App() {
         await db.tags.delete(tagId);
         setTags((prev) => prev.filter((t) => !isTagOrSubtag(t.title, tagTitle)));
 
-        const updatedTime = Date.now();
         const notesWithTag = notes.filter((n) => (n.tags || []).some((t) => isTagOrSubtag(t, tagTitle)));
         for (const n of notesWithTag) {
           const nextTags = (n.tags || []).filter((t) => !isTagOrSubtag(t, tagTitle));
-          await db.notes.update(n.id, { tags: nextTags, updated_time: updatedTime });
+          await updateNoteMetadataSafe(n.id, { tags: nextTags });
         }
-        setNotes((prev) =>
-          prev.map((n) =>
-            (n.tags || []).some((t) => isTagOrSubtag(t, tagTitle))
-              ? { ...n, tags: (n.tags || []).filter((t) => !isTagOrSubtag(t, tagTitle)), updated_time: updatedTime }
-              : n
-          )
-        );
 
         if (selectedTagId && isTagOrSubtag(selectedTagId, tagTitle)) {
           setSelectedTagId(null);
@@ -1470,12 +1517,6 @@ export default function App() {
     }
     const unlockedNow = isVaultUnlocked();
     setVaultUnlocked(unlockedNow);
-    if (unlockedNow) {
-      const res = await decryptAllEncryptedNotesInDb();
-      if (res.decryptedCount > 0) {
-        setNotes(res.updatedNotes);
-      }
-    }
 
     if (newSettings.language && newSettings.language !== prevLanguage) {
       await updatePresetNotesLanguage(newSettings.language);
@@ -1491,14 +1532,11 @@ export default function App() {
     const activeNotes = refreshedNotes.filter((n) => !n.is_deleted);
 
     const currentUnlocked = isVaultUnlocked();
-    const sanitizedRefreshed = refreshedNotes.map((n) => {
-      if (n.is_encrypted && !currentUnlocked && n.encrypted_data) {
-        return { ...n, body: '' };
-      }
-      return n;
-    });
+    const stateNotes = currentUnlocked
+      ? (await decryptAllEncryptedNotesInDb()).updatedNotes
+      : refreshedNotes.map((n) => stripEncryptedNotePlaintext(n));
 
-    setNotes(sanitizedRefreshed);
+    setNotes(stateNotes);
     setFolders(activeFolders);
     setTags(loadedTags);
 
@@ -1515,6 +1553,15 @@ export default function App() {
 
   // Synchronisation
   const handleSync = async (customSyncConfig?: SyncConfig) => {
+    if (isSyncBlockedByKdfUpgrade()) {
+      handleShowToast(
+        settings.language === 'id'
+          ? 'Sinkronisasi dinonaktifkan sementara selama peningkatan keamanan kunci berlangsung.'
+          : 'Sync is paused while key security upgrade is running.',
+        'warning'
+      );
+      return;
+    }
     if (isSyncing) return;
     setIsSyncing(true);
     setSyncMessage(settings.language === 'id' ? 'Menghubungkan sinkronisasi...' : 'Synchronising...');
@@ -1532,16 +1579,23 @@ export default function App() {
       );
       setSyncMessage(status.message);
 
-      // Reload updated notes, folders, and tags from Dexie
+      if ((status.decryptionFailedCount || 0) > 0) {
+        const failCount = status.decryptionFailedCount!;
+        handleShowToast(
+          (currentLatestSettings.language || settings.language) === 'id'
+            ? `${failCount} catatan gagal didekripsi.`
+            : `${failCount} note(s) failed to decrypt.`,
+          'warning'
+        );
+      }
+
+      // Reload updated notes, folders, and tags from Dexie (plaintext only in memory when unlocked)
       const refreshedNotes = await db.notes.toArray();
       const currentUnlocked = isVaultUnlocked();
-      const sanitizedSyncNotes = refreshedNotes.map((n) => {
-        if (n.is_encrypted && !currentUnlocked && n.encrypted_data) {
-          return { ...n, body: '' };
-        }
-        return n;
-      });
-      setNotes(sanitizedSyncNotes);
+      const syncStateNotes = currentUnlocked
+        ? (await decryptAllEncryptedNotesInDb()).updatedNotes
+        : refreshedNotes.map((n) => stripEncryptedNotePlaintext(n));
+      setNotes(syncStateNotes);
       const allFolders = await db.folders.toArray();
       setFolders(allFolders.filter((f) => !f.is_deleted));
       const allTags = await db.tags.toArray();
@@ -1710,20 +1764,28 @@ export default function App() {
   const handleToggleVaultLock = () => {
     if (vaultUnlocked) {
       lockVault();
+      globalSearchEngine.clear();
       setVaultUnlocked(false);
-      setNotes((prev) =>
-        prev.map((n) => (n.is_encrypted ? { ...n, body: '' } : n))
-      );
+      setNotes((prev) => prev.map((n) => stripEncryptedNotePlaintext(n)));
     } else {
       setIsUnlockVaultOpen(true);
     }
   };
 
-  const handleVaultUnlockedSuccess = async () => {
+  const handleVaultUnlockedSuccess = async (migratedConfig?: E2EEConfig) => {
     setVaultUnlocked(true);
+    if (migratedConfig) {
+      setSettings((prev) => ({ ...prev, e2ee: migratedConfig }));
+    }
     const res = await decryptAllEncryptedNotesInDb();
-    if (res.decryptedCount > 0) {
-      setNotes(res.updatedNotes);
+    setNotes(res.updatedNotes);
+    if (res.failedCount > 0) {
+      handleShowToast(
+        settings.language === 'id'
+          ? `${res.failedCount} catatan gagal didekripsi.`
+          : `${res.failedCount} note(s) failed to decrypt.`,
+        'warning'
+      );
     }
   };
 
@@ -1741,15 +1803,12 @@ export default function App() {
     const current = notes.find((n) => n.id === selectedNoteId);
     if (!current) return;
     const nextEncrypted = !current.is_encrypted;
-    let encData = undefined;
-    if (nextEncrypted && settings.e2ee.salt && getSessionMasterKey()) {
-      try {
-        encData = await encryptNotePayloadForSync(current, settings.e2ee.salt, getSessionMasterKey()!);
-      } catch (e) {
-        console.warn('Could not encrypt note payload:', e);
-      }
-    }
-    handleUpdateNote({ is_encrypted: nextEncrypted, encrypted_data: encData });
+    const now = Date.now();
+    await handleUpdateNote({
+      is_encrypted: nextEncrypted,
+      encrypted_data: nextEncrypted ? current.encrypted_data : undefined,
+      updated_time: now,
+    });
   };
 
   // Open / Follow WikiLink: Search existing note or create a new note with target title!
@@ -1762,7 +1821,7 @@ export default function App() {
       if (isMobile) setMobileActiveView('editor');
     } else {
       // Create new note with this title (Obsidian / Zettelkasten style)
-      const targetFolderId = selectedFolderId || (folders.length > 0 ? folders[0].id : 'folder-default');
+      const targetFolderId = selectedFolderId || (folders.length > 0 ? folders[0].id : 'folder-welcome-01');
       const newNoteId = 'note-' + Date.now();
       const now = Date.now();
       const newNote: Note = {
@@ -1819,7 +1878,7 @@ export default function App() {
         ? renderTemplateContent(dailyTemplate.content, dailyTitle)
         : `# 📅 ${dailyTitle}\n\n`;
 
-      const targetFolderId = selectedFolderId || (folders.length > 0 ? folders[0].id : 'folder-default');
+      const targetFolderId = selectedFolderId || (folders.length > 0 ? folders[0].id : 'folder-welcome-01');
       const newNoteId = 'note-' + Date.now();
       const now = Date.now();
       const newNote: Note = {
@@ -1873,7 +1932,7 @@ export default function App() {
   };
 
   const handleCreateSecondaryNote = async () => {
-    const targetFolderId = selectedFolderId || (folders.length > 0 ? folders[0].id : 'folder-default');
+    const targetFolderId = selectedFolderId || (folders.length > 0 ? folders[0].id : 'folder-welcome-01');
     const newNoteId = 'note-' + Date.now();
     const now = Date.now();
     const newNote: Note = {
@@ -1904,15 +1963,7 @@ export default function App() {
     const current = notes.find((n) => n.id === secondaryNoteId);
     if (!current) return;
 
-    const updatedNote: Note = cleanNoteForDb({
-      ...current,
-      ...updatedFields,
-      updated_time: Date.now(),
-      sync_status: 'pending',
-    });
-
-    setNotes((prev) => prev.map((n) => (n.id === secondaryNoteId ? updatedNote : n)));
-    await db.notes.put(updatedNote);
+    const updatedNote = await persistUpdatedNote(current, updatedFields);
     requestAutoSync(5000);
 
     if (updatedNote.published_info?.is_published) {
@@ -1968,7 +2019,7 @@ export default function App() {
   ) => {
     const current = notes.find((n) => n.id === selectedNoteId);
     if (mode === 'new_note') {
-      const targetFolderId = selectedFolderId || (folders.length > 0 ? folders[0].id : 'folder-default');
+      const targetFolderId = selectedFolderId || (folders.length > 0 ? folders[0].id : 'folder-welcome-01');
       const newNoteId = 'note-' + Date.now();
       const now = Date.now();
       const newNote: Note = {
@@ -2013,7 +2064,7 @@ export default function App() {
       const blob = audioBlob || (audioDataUrl ? dataUrlToBlob(audioDataUrl) : new Blob([], { type: 'audio/webm' }));
       const newAtt = await saveAttachment(blob, `${title}.webm`, 'audio/webm', current.id);
 
-      const snippet = `\n\n### 🎙️ ${title}\n<audio controls src="attachment:${newAtt.id}" style="width: 100%; max-width: 420px; margin: 8px 0;"></audio>\n`;
+      const snippet = `\n\n### 🎙️ ${title}\n<audio controls src="attachment:${newAtt.id}" class="w-full max-w-[420px] my-2 block"></audio>\n`;
       const newBody = current.body ? current.body + snippet : snippet.trimStart();
       const isLight = settings.theme === 'qalam-light';
       const newHtml = markdownToHtml(newBody, isLight ? 'light' : 'dark');
@@ -2049,7 +2100,7 @@ export default function App() {
           options.displayWidth.endsWith('%') || options.displayWidth.endsWith('px')
             ? options.displayWidth
             : `${options.displayWidth}px`;
-        snippet = `\n\n### ✍️ ${label}\n<img src="attachment:${newAtt.id}" alt="${label}" width="${widthVal}" style="max-width: 100%; height: auto; border-radius: 8px;" />\n`;
+        snippet = `\n\n### ✍️ ${label}\n<img src="attachment:${newAtt.id}" alt="${label}" width="${widthVal}" class="max-w-full h-auto rounded-lg my-2 inline-block" />\n`;
       } else {
         snippet = `\n\n### ✍️ ${label}\n![${label}](attachment:${newAtt.id})\n`;
       }
@@ -3228,6 +3279,11 @@ export default function App() {
           syncMessage={syncMessage}
           onRefreshData={refreshNotesAndFolders}
           onExportObsidianVault={handleExportObsidianVault}
+          onKdfUpgradeComplete={(newE2EE, decryptedNotes) => {
+            setSettings((prev) => ({ ...prev, e2ee: newE2EE }));
+            setVaultUnlocked(true);
+            setNotes(decryptedNotes);
+          }}
         />
       )}
 
@@ -3235,6 +3291,7 @@ export default function App() {
         <PublishModal
           note={publishNoteTarget || activeNote!}
           gasConfig={settings.gas}
+          syncConfig={settings.sync}
           onUpdateNote={handleUpdateNote}
           onUpdateGASConfig={(cfg) => handleSaveSettings({ gas: { ...settings.gas, ...cfg } })}
           onOpenGASHelp={() => setIsGASHelpOpen(true)}
@@ -3254,6 +3311,7 @@ export default function App() {
           allFolders={folders}
           allNotes={notes}
           gasConfig={settings.gas}
+          syncConfig={settings.sync}
           onUpdateFolder={async (updatedFolder) => {
             setFolders((prev) => prev.map((f) => (f.id === updatedFolder.id ? updatedFolder : f)));
             await db.folders.put(cleanFolderForDb(updatedFolder));
@@ -3265,7 +3323,7 @@ export default function App() {
             setIsPublishWikiOpen(false);
             const target = folders.find((f) => f.id === wikiId) || publishWikiTargetFolder;
             const targetNotes = notes.filter(
-              (n) => !n.is_deleted && (n.folder_id === wikiId || target.id === n.folder_id)
+              (n) => !n.is_deleted && !n.is_encrypted && (n.folder_id === wikiId || target.id === n.folder_id)
             );
             const wikiNotes: WikiNoteItem[] = targetNotes.map((n) => ({
               id: n.id,
@@ -3274,7 +3332,7 @@ export default function App() {
               slug: n.title.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/[\s_-]+/g, '-'),
               body: n.body,
               body_html: n.body_html,
-              html: n.body_html || markdownToHtml(n.body),
+              html: n.body_html ? sanitizeHtml(n.body_html) : markdownToHtml(n.body),
               tags: n.tags,
               created_time: n.created_time,
               updated_time: n.updated_time,

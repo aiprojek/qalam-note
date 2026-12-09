@@ -18,13 +18,16 @@ import {
   ShieldCheck,
   ChevronRight,
   CopySlash,
+  AlertTriangle,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
-import type { Folder, Note, GASConfig, AppLanguage } from '../../types';
+import type { Folder, Note, GASConfig, SyncConfig, AppLanguage } from '../../types';
 import type { WikiBundle, WikiFolderItem, WikiNoteItem } from '../../types/wiki';
-import { publishWikiToGAS, unpublishWikiFromGAS } from '../../services/gas';
-import { buildWikiPublishUrl } from '../../services/publishCipher';
+import { publishWikiToGAS, unpublishWikiFromGAS, resolvePublishToken } from '../../services/gas';
+import { buildWikiPublishUrl } from '../../services/publishLinkCodec';
 import { encryptWithPassword } from '../../services/crypto';
-import { markdownToHtml, wrapTablesWithScrollContainer } from '../../utils/markdown';
+import { markdownToHtml, wrapTablesWithScrollContainer, sanitizeHtml } from '../../utils/markdown';
 import { getNoteDirection } from '../../utils/rtl';
 import { kanbanDataToHtml, markdownToKanbanData } from '../../utils/kanbanSerializer';
 
@@ -33,6 +36,7 @@ interface PublishWikiModalProps {
   allFolders: Folder[];
   allNotes: Note[];
   gasConfig: GASConfig;
+  syncConfig?: SyncConfig;
   onUpdateFolder: (updated: Folder) => void;
   onUpdateGASConfig: (config: Partial<GASConfig>) => void;
   onOpenGASHelp: () => void;
@@ -47,6 +51,7 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
   allFolders,
   allNotes,
   gasConfig,
+  syncConfig,
   onUpdateFolder,
   onUpdateGASConfig,
   onOpenGASHelp,
@@ -84,9 +89,10 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
     return new Set(includedFolders.map((f) => f.id));
   }, [includedFolders]);
 
-  // All non-deleted notes inside the included folders
+  // All non-deleted, non-encrypted notes inside the included folders
+  // Encrypted notes are excluded from public wikis to prevent accidental plaintext leakage
   const includedNotes = useMemo(() => {
-    return allNotes.filter((n) => includedFolderIds.has(n.folder_id) && !n.is_deleted);
+    return allNotes.filter((n) => includedFolderIds.has(n.folder_id) && !n.is_deleted && !n.is_encrypted);
   }, [allNotes, includedFolderIds]);
 
   // Form states
@@ -98,7 +104,12 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
     activeFolder.published_info?.author_name || gasConfig.author_name || (isId ? 'Penulis Qalam' : 'Qalam Author')
   );
   const [saveAsDefaultAuthor, setSaveAsDefaultAuthor] = useState(false);
-  const [gasUrl, setGasUrl] = useState(gasConfig.web_app_url || '');
+  const initialGasUrl = gasConfig.web_app_url || '';
+  const [gasUrl, setGasUrl] = useState(initialGasUrl);
+  const [publishToken, setPublishToken] = useState(() =>
+    resolvePublishToken(gasConfig, initialGasUrl, syncConfig)
+  );
+  const [showPublishToken, setShowPublishToken] = useState(false);
 
   // Landing note selection: default to index/readme or first note
   const defaultLandingNoteId = useMemo(() => {
@@ -175,6 +186,18 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
     setPasswordError(null);
     setStatusMessage(null);
 
+    const cleanGasUrl = gasUrl.trim();
+    const cleanToken = publishToken.trim();
+
+    if (cleanGasUrl !== '' && !cleanToken) {
+      setStatusMessage(
+        isId
+          ? 'Peringatan: Token Publikasi belum diisi! Isi Token Publikasi di bawah atau di Pengaturan agar backend tidak menolak permintaan (401 Unauthorized).'
+          : 'Warning: Publishing Token is empty! Please enter your Publishing Token below or in Settings so the backend does not reject the request (401 Unauthorized).'
+      );
+      return;
+    }
+
     if (enablePassword) {
       if (!password || password.length < 4) {
         setPasswordError(
@@ -204,8 +227,16 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
     setIsPublishing(true);
 
     try {
-      // 1. Save configured GAS URL (and author if opted in) to global settings
-      const updatedGAS: Partial<typeof gasConfig> = { web_app_url: gasUrl };
+      // 1. Save configured GAS URL & token (and author if opted in) to global local settings
+      const isCf = cleanGasUrl.includes('workers.dev');
+      const isGas = cleanGasUrl.includes('script.google.com') || cleanGasUrl.includes('script.googleusercontent.com');
+      const updatedGAS: Partial<typeof gasConfig> = {
+        web_app_url: cleanGasUrl,
+        publish_token: cleanToken,
+        ...(isGas ? { gas_token: cleanToken } : {}),
+        ...(isCf ? { cloudflare_token: cleanToken } : {}),
+        ...(!isGas && !isCf && cleanGasUrl ? { custom_token: cleanToken } : {}),
+      };
       if (saveAsDefaultAuthor) {
         updatedGAS.author_name = authorName.trim();
       }
@@ -229,9 +260,9 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
           const kData = note.kanban_data || markdownToKanbanData(note.body || '');
           compiledHtml =
             `<!--QALAM_KANBAN_DATA:${encodeURIComponent(JSON.stringify(kData))}-->\n` +
-            kanbanDataToHtml(kData, note.title);
+            sanitizeHtml(kanbanDataToHtml(kData, note.title));
         } else if (note.body_html && note.body_html.trim()) {
-          compiledHtml = wrapTablesWithScrollContainer(note.body_html);
+          compiledHtml = wrapTablesWithScrollContainer(sanitizeHtml(note.body_html));
         } else {
           compiledHtml = wrapTablesWithScrollContainer(
             markdownToHtml(note.body || '', { theme: 'light', direction: noteDir })
@@ -307,8 +338,8 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
         };
       }
 
-      // 6. Upload to GAS
-      const result = await publishWikiToGAS(bundle, gasUrl, activeFolder.title);
+      // 6. Upload to GAS / Worker
+      const result = await publishWikiToGAS(bundle, cleanGasUrl, activeFolder.title, cleanToken);
 
       if (result.success) {
         const updatedFolder: Folder = {
@@ -317,7 +348,7 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
             is_published: true,
             published_at: result.published_at,
             public_url: result.public_url,
-            gas_url: gasUrl,
+            gas_url: cleanGasUrl,
             wiki_title: bundle.title,
             landing_note_id: bundle.landing_note_id,
             is_encrypted: Boolean(bundle.is_encrypted),
@@ -352,16 +383,38 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
   };
 
   const handleUnpublish = async () => {
+    const targetUrl = (activeFolder.published_info?.gas_url || gasUrl || '').trim();
+    const cleanToken = publishToken.trim();
+    if (targetUrl !== '' && !cleanToken) {
+      setShowUnpublishConfirm(false);
+      setStatusMessage(
+        isId
+          ? 'Peringatan: Token Publikasi belum diisi. Isi Token Publikasi agar backend dapat mencabut Wiki ini.'
+          : 'Warning: Publishing Token is required to unpublish this Wiki from the backend.'
+      );
+      return;
+    }
+
     setShowUnpublishConfirm(false);
     setIsUnpublishing(true);
     setStatusMessage(null);
 
     try {
-      await unpublishWikiFromGAS(
+      const ok = await unpublishWikiFromGAS(
         activeFolder.id,
         activeFolder.title,
-        activeFolder.published_info?.gas_url || gasUrl
+        targetUrl,
+        cleanToken
       );
+
+      if (!ok) {
+        setStatusMessage(
+          isId
+            ? 'Gagal mencabut publikasi Wiki di backend (401 Unauthorized / koneksi gagal). Periksa Token Publikasi Anda.'
+            : 'Failed to unpublish Wiki from backend (401 Unauthorized / network error). Check your Publishing Token.'
+        );
+        return;
+      }
 
       const updatedFolder: Folder = {
         ...activeFolder,
@@ -369,7 +422,7 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
           is_published: false,
           published_at: 0,
           public_url: '',
-          gas_url: gasUrl,
+          gas_url: cleanGasUrlOrPrev(targetUrl),
         },
         updated_time: Date.now(),
       };
@@ -377,20 +430,22 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
       onUpdateFolder(updatedFolder);
       setStatusMessage(
         isId
-          ? 'Publikasi Wiki dicabut dan tab sheet terkait telah dihapus dari Google Sheets.'
-          : 'Wiki unpublished and dedicated sheet removed from Google Sheets.'
+          ? 'Publikasi Wiki berhasil dicabut dan tab sheet terkait telah dihapus dari backend.'
+          : 'Wiki unpublished and dedicated sheet removed from backend.'
       );
     } catch (err: any) {
       console.warn('Unpublish wiki error:', err);
       setStatusMessage(
         isId
-          ? 'Publikasi Wiki dicabut lokal. (Google Sheets mungkin telah memperbarui tab).'
-          : 'Wiki unpublished locally.'
+          ? 'Gagal mencabut publikasi Wiki di backend.'
+          : 'Failed to unpublish Wiki from backend.'
       );
     } finally {
       setIsUnpublishing(false);
     }
   };
+
+  const cleanGasUrlOrPrev = (url: string) => url || gasUrl;
 
   return (
     <div
@@ -508,9 +563,15 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
               <select
                 value={selectedFolderId}
                 onChange={(e) => {
-                  setSelectedFolderId(e.target.value);
-                  const f = allFolders.find((x) => x.id === e.target.value);
-                  if (f) setWikiTitle(f.title);
+                  const newId = e.target.value;
+                  setSelectedFolderId(newId);
+                  const f = allFolders.find((x) => x.id === newId);
+                  if (f) {
+                    setWikiTitle(f.published_info?.wiki_title || f.title);
+                    if (f.published_info?.author_name) setAuthorName(f.published_info.author_name);
+                    if (f.published_info?.disable_copy !== undefined) setDisableCopy(Boolean(f.published_info.disable_copy));
+                    if (f.published_info?.landing_note_id) setLandingNoteId(f.published_info.landing_note_id);
+                  }
                 }}
                 className={`px-3 py-1.5 rounded-lg border text-xs font-semibold focus:outline-hidden ${
                   isLight
@@ -669,7 +730,14 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
                     <input
                       type="url"
                       value={gasUrl}
-                      onChange={(e) => setGasUrl(e.target.value)}
+                      onChange={(e) => {
+                        const nextUrl = e.target.value;
+                        setGasUrl(nextUrl);
+                        if (!publishToken.trim()) {
+                          const resolved = resolvePublishToken(gasConfig, nextUrl, syncConfig);
+                          if (resolved) setPublishToken(resolved);
+                        }
+                      }}
                       placeholder={
                         isId
                           ? 'URL Google Apps Script, Cloudflare Worker, atau Server (Kosongkan untuk pratinjau)'
@@ -686,6 +754,68 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
               })()}
             </div>
           </div>
+
+          {/* Token Publikasi (Disimpan lokal, tidak pernah masuk link publik) */}
+          {gasUrl.trim() !== '' && (
+            <div>
+              <div className="flex items-center justify-between mb-1 flex-wrap gap-1">
+                <label className="font-semibold flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span>{isId ? 'Token Publikasi (Rahasia Tulis/Hapus):' : 'Publishing Token (Write/Delete Secret):'}</span>
+                </label>
+                <span className={`text-[10px] font-mono ${publishToken.trim() ? 'text-emerald-500' : 'text-amber-500 font-semibold'}`}>
+                  {gasUrl.includes('script.google.com') ? 'PUBLISH_TOKEN' : 'SYNC_TOKEN'}
+                </span>
+              </div>
+              <div className="relative">
+                <input
+                  type={showPublishToken ? 'text' : 'password'}
+                  value={publishToken}
+                  onChange={(e) => setPublishToken(e.target.value)}
+                  placeholder={isId ? 'Masukkan token acak (min 32 karakter)...' : 'Enter secret token (min 32 chars)...'}
+                  className={`w-full pl-3 pr-9 py-2 rounded-xl border text-xs font-mono focus:outline-hidden ${
+                    !publishToken.trim()
+                      ? isLight
+                        ? 'bg-amber-50/70 border-amber-400 text-slate-900'
+                        : 'bg-amber-950/20 border-amber-600/70 text-slate-100'
+                      : isLight
+                      ? 'bg-white border-slate-300 text-slate-900'
+                      : 'bg-[#141b27] border-slate-700 text-slate-100'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPublishToken((v) => !v)}
+                  aria-label={showPublishToken ? 'Hide token' : 'Show token'}
+                  className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded ${
+                    isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {showPublishToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              {!publishToken.trim() ? (
+                <div className={`mt-2 p-2.5 rounded-lg border text-[11px] flex items-start gap-2 ${
+                  isLight
+                    ? 'bg-amber-50 border-amber-300 text-amber-900'
+                    : 'bg-amber-950/40 border-amber-700/60 text-amber-300'
+                }`}>
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" />
+                  <span>
+                    {isId
+                      ? 'Peringatan: Token Publikasi belum diisi. Silakan isi token di atas (atau di Pengaturan) sebelum menerbitkan Wiki agar tidak ditolak backend (401 Unauthorized).'
+                      : 'Warning: Publishing Token is empty. Please enter your token above (or in Settings) before publishing to avoid 401 Unauthorized rejection.'}
+                  </span>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400 mt-1">
+                  {isId
+                    ? 'Disimpan hanya di pengaturan lokal dan tidak pernah dimasukkan ke link publik (?w=...).'
+                    : 'Stored locally only and never included in public links (?w=...).'}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Anti Copy-Paste Protection Card */}
           <div

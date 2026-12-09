@@ -222,6 +222,12 @@ export function calculateNextSRSReview(
  * Synchronizes parsed cards from a note into Dexie table, preserving review progress
  */
 export async function syncNoteCardsWithDb(note: Note): Promise<SRSCard[]> {
+  if (note.is_encrypted) {
+    // Never persist plaintext flashcard content from encrypted notes to Dexie
+    await db.srs_cards.where('note_id').equals(note.id).delete();
+    return [];
+  }
+
   const parsedCards = parseFlashcardsFromNote(note);
   const existingCards = await db.srs_cards.where('note_id').equals(note.id).toArray();
   const existingMap = new Map(existingCards.map((c) => [c.id, c]));

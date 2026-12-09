@@ -1,11 +1,14 @@
 /**
- * Encrypted Publish URL Cipher Utility for Qalam Note
- * Encodes note ID or Wiki ID and Google Apps Script endpoint into a compact, encrypted, URL-safe parameter:
- * - Single Note: ?k=<encoded_cipher>
- * - Interactive Wiki: ?w=<encoded_cipher> or ?k=<encoded_cipher> (with isWiki: true)
+ * URL Parameter Obfuscation & Compact Link Codec for Qalam Note
+ * Packs note/wiki routing IDs and backend endpoint URLs into a compact, URL-safe parameter:
+ * - Single Note: ?k=<encoded_param>
+ * - Interactive Wiki: ?w=<encoded_param> or ?k=<encoded_param> (with isWiki: true)
+ *
+ * NOTE: This codec applies lightweight XOR obfuscation solely to shorten and tidy public share URLs.
+ * It is NOT cryptographic encryption and MUST NEVER carry secret tokens or confidential data.
  */
 
-export interface PublishCipherPayload {
+export interface PublishLinkPayload {
   id: string; // Note ID or Folder/Wiki ID
   gasUrl?: string;
   title?: string;
@@ -14,20 +17,22 @@ export interface PublishCipherPayload {
   isKanban?: boolean;
   isWiki?: boolean; // Zim-Style Digital Garden interactive wiki
   landingNoteId?: string; // Default landing note for Wiki
-  disableCopy?: boolean; // Anti copy-paste protection flag
+  disableCopy?: boolean; // Anti copy-paste UI flag
 }
 
-// Dedicated keystream seed for public published note link encryption
-const CIPHER_KEY = [
+export type PublishCipherPayload = PublishLinkPayload;
+
+// Fixed obfuscation mask for compact public reader query parameters (not a secret key)
+const OBFUSCATION_MASK = [
   0x51, 0x61, 0x6c, 0x61, 0x6d, 0x4e, 0x6f, 0x74, 0x65, 0x50, 0x75, 0x62, 0x32, 0x30, 0x32, 0x36,
   0x73, 0x65, 0x63, 0x75, 0x72, 0x65, 0x6c, 0x69, 0x6e, 0x6b, 0x39, 0x39, 0x31, 0x38, 0x32, 0x37,
 ];
 
 /**
- * Encodes publish payload into a compact URL-safe encrypted cipher string
- * Minimizes payload size by stripping common prefixes and omitting redundant metadata when GAS endpoint is present.
+ * Encodes publish routing payload into a compact URL-safe obfuscated string.
+ * Minimizes URL length by stripping common prefixes and omitting redundant metadata when endpoint URL is present.
  */
-export function encodePublishCipher(payload: PublishCipherPayload): string {
+export function encodePublishLink(payload: PublishLinkPayload): string {
   // 1. ID compression: compress standard prefix 'note-' to '~', and 'folder-' to '@'
   let compactId = payload.id;
   if (compactId.startsWith('note-')) {
@@ -54,22 +59,20 @@ export function encodePublishCipher(payload: PublishCipherPayload): string {
     packed.g = isGasCompressed ? `^${compressedGas}` : compressedGas;
   }
 
-  // If there is no GAS URL (simulated local preview), retain concise title for reader fallback
+  // If there is no remote endpoint URL (simulated local preview), retain concise title for reader fallback
   if (!compressedGas && payload.title) {
     packed.t = payload.title.length > 40 ? payload.title.slice(0, 40) : payload.title;
   }
 
-  // Only include author if custom and no GAS URL (GAS database stores author in column 4)
+  // Only include author if custom and no remote endpoint URL
   if (!compressedGas && payload.author && payload.author !== 'Anonymous') {
     packed.a = payload.author;
   }
 
-  // Preserve Kanban Project Board flag (1 = Kanban, 0/omit = Document)
   if (payload.isKanban) {
     packed.k = 1;
   }
 
-  // Wiki flag & landing note
   if (payload.isWiki) {
     packed.w = 1;
     if (payload.landingNoteId) {
@@ -81,7 +84,6 @@ export function encodePublishCipher(payload: PublishCipherPayload): string {
     }
   }
 
-  // Anti copy-paste protection flag (dc = 1)
   if (payload.disableCopy) {
     packed.dc = 1;
   }
@@ -90,63 +92,62 @@ export function encodePublishCipher(payload: PublishCipherPayload): string {
   const encoder = new TextEncoder();
   const plainBytes = encoder.encode(jsonStr);
 
-  // Generate 2-byte random salt for variability and cipher diffusion
-  const salt0 = Math.floor(Math.random() * 256);
-  const salt1 = Math.floor(Math.random() * 256);
+  // Generate 2-byte random prefix using CSPRNG (crypto.getRandomValues) for obfuscation variability
+  const saltBytes = globalThis.crypto.getRandomValues(new Uint8Array(2));
+  const salt0 = saltBytes[0];
+  const salt1 = saltBytes[1];
 
-  const cipherBytes = new Uint8Array(plainBytes.length + 2);
-  cipherBytes[0] = salt0;
-  cipherBytes[1] = salt1;
+  const obfuscatedBytes = new Uint8Array(plainBytes.length + 2);
+  obfuscatedBytes[0] = salt0;
+  obfuscatedBytes[1] = salt1;
 
   for (let idx = 0; idx < plainBytes.length; idx++) {
-    const keyByte = CIPHER_KEY[(idx + salt0 + salt1) % CIPHER_KEY.length];
-    cipherBytes[idx + 2] = plainBytes[idx] ^ keyByte ^ ((salt0 * 3 + idx) & 0xff);
+    const maskByte = OBFUSCATION_MASK[(idx + salt0 + salt1) % OBFUSCATION_MASK.length];
+    obfuscatedBytes[idx + 2] = plainBytes[idx] ^ maskByte ^ ((salt0 * 3 + idx) & 0xff);
   }
 
   // Convert to URL-safe Base64 (base64url without padding)
   let binary = '';
-  for (let idx = 0; idx < cipherBytes.length; idx++) {
-    binary += String.fromCharCode(cipherBytes[idx]);
+  for (let idx = 0; idx < obfuscatedBytes.length; idx++) {
+    binary += String.fromCharCode(obfuscatedBytes[idx]);
   }
 
-  return btoa(binary)
+  return globalThis.btoa(binary)
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=+$/, '');
 }
 
 /**
- * Decodes an encrypted cipher string (?k=... or ?w=...) back to PublishCipherPayload
+ * Decodes an obfuscated link parameter (?k=... or ?w=...) back to PublishLinkPayload.
  */
-export function decodePublishCipher(cipher: string): PublishCipherPayload | null {
-  if (!cipher || typeof cipher !== 'string') return null;
+export function decodePublishLink(encoded: string): PublishLinkPayload | null {
+  if (!encoded || typeof encoded !== 'string') return null;
 
   try {
-    let clean = cipher.trim();
-    // Strip leading ?k=, k=, #k=, ?w=, w=, or #w= if passed directly
+    let clean = encoded.trim();
     clean = clean.replace(/^[?&#]*(?:k|w)=/, '');
 
-    // Restore standard base64 padding
     let base64 = clean.replace(/-/g, '+').replace(/_/g, '/');
     while (base64.length % 4 !== 0) {
       base64 += '=';
     }
 
-    const binary = atob(base64);
+    const binary = globalThis.atob(base64);
     if (binary.length <= 2) return null;
 
-    const cipherBytes = new Uint8Array(binary.length);
+    const obfuscatedBytes = new Uint8Array(binary.length);
     for (let idx = 0; idx < binary.length; idx++) {
-      cipherBytes[idx] = binary.charCodeAt(idx);
+      obfuscatedBytes[idx] = binary.charCodeAt(idx);
     }
 
-    const salt0 = cipherBytes[0];
-    const salt1 = cipherBytes[1];
-    const plainBytes = new Uint8Array(cipherBytes.length - 2);
+    const salt0 = obfuscatedBytes[0];
+    const salt1 = obfuscatedBytes[1];
+    const plainBytes = new Uint8Array(obfuscatedBytes.length - 2);
 
     for (let idx = 0; idx < plainBytes.length; idx++) {
-      const keyByte = CIPHER_KEY[(idx + salt0 + salt1) % CIPHER_KEY.length];
-      plainBytes[idx] = cipherBytes[idx + 2] ^ keyByte ^ ((salt0 * 3 + idx) & 0xff);
+      const maskByte = OBFUSCATION_MASK[(idx + salt0 + salt1) % OBFUSCATION_MASK.length];
+      plainBytes[idx] = obfuscatedBytes[idx + 2] ^ maskByte ^ ((salt0 * 3 + idx) & 0xff);
     }
 
     const decoder = new TextDecoder();
@@ -155,7 +156,6 @@ export function decodePublishCipher(cipher: string): PublishCipherPayload | null
 
     if (!parsed || !parsed.i) return null;
 
-    // Restore ID prefix if compressed with '~' or '@'
     let id = parsed.i;
     if (typeof id === 'string') {
       if (id.startsWith('~')) {
@@ -190,29 +190,32 @@ export function decodePublishCipher(cipher: string): PublishCipherPayload | null
       disableCopy: parsed.dc === 1 || Boolean(parsed.disableCopy),
     };
   } catch (err) {
-    console.warn('Unable to decode publish cipher parameter:', err);
+    console.warn('Unable to decode publish link parameter:', err);
     return null;
   }
 }
 
+export const encodePublishCipher = encodePublishLink;
+export const decodePublishCipher = decodePublishLink;
+
 /**
- * Builds the canonical public reader URL with ?k=<encoded_cipher>
+ * Builds the canonical public reader URL with ?k=<encoded_param>
  */
-export function buildPublishUrl(payload: PublishCipherPayload): string {
-  const cipher = encodePublishCipher(payload);
+export function buildPublishUrl(payload: PublishLinkPayload): string {
+  const param = encodePublishLink(payload);
   const baseUrl = typeof window !== 'undefined'
     ? `${window.location.origin}${window.location.pathname.replace(/\/$/, '')}`
     : '';
-  return `${baseUrl}/?k=${cipher}`;
+  return `${baseUrl}/?k=${param}`;
 }
 
 /**
- * Builds the canonical public wiki reader URL with ?w=<encoded_cipher>
+ * Builds the canonical public wiki reader URL with ?w=<encoded_param>
  */
-export function buildWikiPublishUrl(payload: PublishCipherPayload): string {
-  const cipher = encodePublishCipher({ ...payload, isWiki: true });
+export function buildWikiPublishUrl(payload: PublishLinkPayload): string {
+  const param = encodePublishLink({ ...payload, isWiki: true });
   const baseUrl = typeof window !== 'undefined'
     ? `${window.location.origin}${window.location.pathname.replace(/\/$/, '')}`
     : '';
-  return `${baseUrl}/?w=${cipher}`;
+  return `${baseUrl}/?w=${param}`;
 }

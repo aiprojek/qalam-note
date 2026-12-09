@@ -6,10 +6,10 @@
  * - Auto-cleanup: Deleting or unpublishing a note deletes its row; unpublishing a wiki deletes its sheet tab!
  */
 
-import type { Note, KanbanBoardData } from '../types';
+import type { Note, KanbanBoardData, GASConfig, SyncConfig } from '../types';
 import type { WikiBundle } from '../types/wiki';
-import { encodePublishCipher, buildPublishUrl, buildWikiPublishUrl } from './publishCipher';
-import { markdownToHtml, wrapTablesWithScrollContainer } from '../utils/markdown';
+import { encodePublishLink, buildPublishUrl, buildWikiPublishUrl } from './publishLinkCodec';
+import { markdownToHtml, wrapTablesWithScrollContainer, sanitizeHtml } from '../utils/markdown';
 import { getNoteDirection } from '../utils/rtl';
 import { kanbanDataToHtml, markdownToKanbanData } from '../utils/kanbanSerializer';
 
@@ -28,8 +28,54 @@ export interface PublishResult {
   sheet_name?: string;
 }
 
+export function isGoogleAppsScriptUrl(url?: string): boolean {
+  const clean = (url || '').trim().toLowerCase();
+  return clean.includes('script.google.com') || clean.includes('script.googleusercontent.com');
+}
+
 /**
- * Publishes a note to the Google Apps Script Web App
+ * Resolves the appropriate write/publish token for a given target endpoint URL
+ * from local settings without ever exposing it in public links or pairing codes.
+ */
+export function resolvePublishToken(
+  gasConfig?: GASConfig,
+  targetUrl?: string,
+  syncConfig?: SyncConfig
+): string {
+  const cleanTarget = (targetUrl || gasConfig?.web_app_url || '').trim().replace(/\/+$/, '');
+  if (!cleanTarget) return '';
+
+  const activeToken = (gasConfig?.publish_token || '').trim();
+  const activeUrl = (gasConfig?.web_app_url || '').trim().replace(/\/+$/, '');
+  if (activeToken && (!activeUrl || cleanTarget === activeUrl)) {
+    return activeToken;
+  }
+
+  if (isGoogleAppsScriptUrl(cleanTarget)) {
+    return (gasConfig?.gas_token || activeToken || '').trim();
+  }
+
+  const cfUrl = (gasConfig?.cloudflare_url || '').trim().replace(/\/+$/, '');
+  const syncCfUrl = (syncConfig?.cloudflare?.url || '').trim().replace(/\/+$/, '');
+  if (
+    cleanTarget.includes('workers.dev') ||
+    (cfUrl && cleanTarget === cfUrl) ||
+    (syncCfUrl && cleanTarget === syncCfUrl)
+  ) {
+    return (gasConfig?.cloudflare_token || syncConfig?.cloudflare?.token || activeToken || '').trim();
+  }
+
+  const customUrl = (gasConfig?.custom_url || '').trim().replace(/\/+$/, '');
+  const syncCustomUrl = (syncConfig?.custom?.url || '').trim().replace(/\/+$/, '');
+  if ((customUrl && cleanTarget === customUrl) || (syncCustomUrl && cleanTarget === syncCustomUrl)) {
+    return (gasConfig?.custom_token || syncConfig?.custom?.token || activeToken || '').trim();
+  }
+
+  return (activeToken || gasConfig?.custom_token || gasConfig?.cloudflare_token || gasConfig?.gas_token || '').trim();
+}
+
+/**
+ * Publishes a note to the Google Apps Script Web App or compatible backend
  */
 export async function publishNoteToGAS(
   note: Note,
@@ -44,6 +90,7 @@ export async function publishNoteToGAS(
       iv: string;
       salt: string;
     };
+    token?: string;
   }
 ): Promise<PublishResult> {
   const publishedAt = Date.now();
@@ -87,10 +134,10 @@ export async function publishNoteToGAS(
     const kData: KanbanBoardData =
       note.kanban_data || markdownToKanbanData(note.body || '');
     const embeddedTag = `<!--QALAM_KANBAN_DATA:${encodeURIComponent(JSON.stringify(kData))}-->\n`;
-    const kanbanHtml = kanbanDataToHtml(kData, note.title);
+    const kanbanHtml = sanitizeHtml(kanbanDataToHtml(kData, note.title));
     compiledHtml = embeddedTag + kanbanHtml;
   } else if (note.body_html && note.body_html.trim()) {
-    compiledHtml = wrapTablesWithScrollContainer(note.body_html);
+    compiledHtml = wrapTablesWithScrollContainer(sanitizeHtml(note.body_html));
   } else {
     compiledHtml = wrapTablesWithScrollContainer(
       markdownToHtml(note.body || '', {
@@ -104,7 +151,18 @@ export async function publishNoteToGAS(
     compiledHtml = `<!--QALAM_DISABLE_COPY-->\n<div data-disable-copy="1">${compiledHtml}</div>`;
   }
 
-  const payload = {
+  const cleanToken = (options?.token || '').trim();
+  if (!cleanToken) {
+    return {
+      success: false,
+      public_url: compactPublicUrl,
+      published_at: publishedAt,
+      message: 'Token Publikasi belum diisi. Silakan atur Token Publikasi di Pengaturan sebelum menerbitkan.',
+    };
+  }
+
+  const isGas = isGoogleAppsScriptUrl(gasUrl);
+  const payload: Record<string, any> = {
     action: 'publish',
     id: note.id,
     slug,
@@ -125,53 +183,59 @@ export async function publishNoteToGAS(
     updated_time: publishedAt,
   };
 
+  if (isGas) {
+    // GAS tidak membaca header kustom Authorization, sehingga token dikirim via body JSON
+    payload.token = cleanToken;
+  }
+
+  const headers: Record<string, string> = isGas
+    ? { 'Content-Type': 'text/plain;charset=utf-8' }
+    : {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${cleanToken}`,
+      };
+
   try {
     const response = await fetch(gasUrl, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8',
-      },
+      headers,
       body: JSON.stringify(payload),
     });
 
     const isCloudflare = gasUrl.includes('workers.dev');
-    const isCustom = !gasUrl.includes('script.google.com') && !isCloudflare;
+    const isCustom = !isGas && !isCloudflare;
     const providerName = isCloudflare ? 'Cloudflare Worker' : isCustom ? 'Server Mandiri' : 'Google Sheets';
 
-    if (response.ok) {
-      let customMsg = '';
-      try {
-        const json = await response.json();
-        if (json.message) customMsg = json.message;
-      } catch {}
+    const json = await response.json().catch(() => null);
 
+    if (!response.ok || (json && json.success === false)) {
       return {
-        success: true,
+        success: false,
         public_url: compactPublicUrl,
         published_at: publishedAt,
-        message: customMsg || (isKanban
-          ? `Papan Kanban proyek berhasil dipublikasikan ke ${providerName}! Tautan interaktif klien siap dibagikan.`
-          : `Catatan berhasil dipublikasikan ke ${providerName}! Tautan ringkas terenkripsi (?k=...) siap dibagikan.`),
-      };
-    } else {
-      return {
-        success: true,
-        public_url: compactPublicUrl,
-        published_at: publishedAt,
-        message: isKanban
-          ? `Publikasi papan proyek terkirim ke ${providerName}. Tautan interaktif klien aktif!`
-          : `Publikasi dikirim ke ${providerName}. Tautan ringkas terenkripsi (?k=...) aktif!`,
+        message:
+          (json && (json.message || json.error)) ||
+          `Gagal mempublikasikan ke ${providerName} (HTTP ${response.status}). Periksa Token Publikasi Anda.`,
       };
     }
-  } catch (err: any) {
-    console.warn('Direct fetch warning (likely CORS redirect on GAS Web App):', err);
+
     return {
       success: true,
       public_url: compactPublicUrl,
       published_at: publishedAt,
-      message: isKanban
-        ? 'Pembaruan papan proyek berhasil dikirim ke endpoint publikasi. Tautan klien (?k=...) aktif!'
-        : 'Pembaruan catatan berhasil dikirim ke endpoint publikasi. Tautan ringkas (?k=...) aktif!',
+      message:
+        (json && json.message) ||
+        (isKanban
+          ? `Papan Kanban proyek berhasil dipublikasikan ke ${providerName}! Tautan interaktif klien siap dibagikan.`
+          : `Catatan berhasil dipublikasikan ke ${providerName}! Tautan ringkas terenkripsi (?k=...) siap dibagikan.`),
+    };
+  } catch (err: any) {
+    console.warn('Publish request error:', err);
+    return {
+      success: false,
+      public_url: compactPublicUrl,
+      published_at: publishedAt,
+      message: err?.message || 'Gagal menghubungi endpoint publikasi. Periksa URL dan koneksi internet Anda.',
     };
   }
 }
@@ -255,23 +319,47 @@ export async function fetchPublishedNoteFromGAS(
 }
 
 /**
- * Unpublishes a note from GAS (deletes the row from PublishedNotes sheet)
+ * Unpublishes a note from GAS / Worker (deletes the row from PublishedNotes sheet or KV)
  */
-export async function unpublishNoteFromGAS(noteId: string, gasUrl: string): Promise<boolean> {
+export async function unpublishNoteFromGAS(
+  noteId: string,
+  gasUrl: string,
+  token?: string
+): Promise<boolean> {
   if (!gasUrl || gasUrl.trim() === '') {
     return true;
   }
 
+  const cleanToken = (token || '').trim();
+  if (!cleanToken) {
+    console.warn('Unpublish aborted: Token Publikasi belum diisi.');
+    return false;
+  }
+
+  const isGas = isGoogleAppsScriptUrl(gasUrl);
+  const bodyObj: Record<string, any> = { action: 'unpublish', id: noteId };
+  if (isGas) {
+    bodyObj.token = cleanToken;
+  }
+
+  const headers: Record<string, string> = isGas
+    ? { 'Content-Type': 'text/plain;charset=utf-8' }
+    : {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${cleanToken}`,
+      };
+
   try {
-    await fetch(gasUrl, {
+    const response = await fetch(gasUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'unpublish', id: noteId }),
+      headers,
+      body: JSON.stringify(bodyObj),
     });
-    return true;
+    const json = await response.json().catch(() => null);
+    return Boolean(response.ok && (!json || json.success !== false));
   } catch (e) {
     console.warn('Unpublish request warning:', e);
-    return true;
+    return false;
   }
 }
 
@@ -282,7 +370,8 @@ export async function unpublishNoteFromGAS(noteId: string, gasUrl: string): Prom
 export async function publishWikiToGAS(
   wikiBundle: WikiBundle,
   gasUrl: string,
-  folderTitle: string
+  folderTitle: string,
+  token?: string
 ): Promise<PublishResult> {
   const publishedAt = Date.now();
   const cleanGas = gasUrl ? gasUrl.trim() : '';
@@ -307,7 +396,18 @@ export async function publishWikiToGAS(
     };
   }
 
-  const payload = {
+  const cleanToken = (token || '').trim();
+  if (!cleanToken) {
+    return {
+      success: false,
+      public_url: compactPublicUrl,
+      published_at: publishedAt,
+      message: 'Token Publikasi belum diisi. Silakan atur Token Publikasi di Pengaturan sebelum menerbitkan Wiki.',
+    };
+  }
+
+  const isGas = isGoogleAppsScriptUrl(cleanGas);
+  const payload: Record<string, any> = {
     action: 'publish_wiki',
     id: wikiBundle.id,
     folder_id: wikiBundle.id,
@@ -323,79 +423,118 @@ export async function publishWikiToGAS(
     updated_time: publishedAt,
   };
 
+  if (isGas) {
+    payload.token = cleanToken;
+  }
+
+  const headers: Record<string, string> = isGas
+    ? { 'Content-Type': 'text/plain;charset=utf-8' }
+    : {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${cleanToken}`,
+      };
+
   try {
     const response = await fetch(cleanGas, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8',
-      },
+      headers,
       body: JSON.stringify(payload),
     });
 
     const isCloudflare = cleanGas.includes('workers.dev');
-    const isCustom = !cleanGas.includes('script.google.com') && !isCloudflare;
+    const isCustom = !isGas && !isCloudflare;
     const providerName = isCloudflare ? 'Cloudflare Worker' : isCustom ? 'Server Mandiri' : 'Google Sheets';
 
     let sheetName = `Wiki - ${folderTitle}`;
-    let customMsg = '';
-    if (response.ok) {
-      try {
-        const resData = await response.json();
-        if (resData.sheet_name) sheetName = resData.sheet_name;
-        if (resData.message) customMsg = resData.message;
-      } catch {}
+    const resData = await response.json().catch(() => null);
+
+    if (!response.ok || (resData && resData.success === false)) {
+      return {
+        success: false,
+        public_url: compactPublicUrl,
+        published_at: publishedAt,
+        sheet_name: sheetName,
+        message:
+          (resData && (resData.message || resData.error)) ||
+          `Gagal mempublikasikan Wiki ke ${providerName} (HTTP ${response.status}). Periksa Token Publikasi Anda.`,
+      };
     }
+
+    if (resData?.sheet_name) sheetName = resData.sheet_name;
 
     return {
       success: true,
       public_url: compactPublicUrl,
       published_at: publishedAt,
       sheet_name: sheetName,
-      message: customMsg || (isCloudflare
-        ? 'Wiki berhasil dipublikasikan ke Cloudflare KV edge! Tautan interaktif aktif.'
-        : isCustom
-        ? 'Wiki berhasil dipublikasikan ke Server Mandiri! Tautan interaktif aktif.'
-        : `Wiki berhasil dipublikasikan ke tab sheet "${sheetName}" di Google Sheets!`),
+      message:
+        resData?.message ||
+        (isCloudflare
+          ? 'Wiki berhasil dipublikasikan ke Cloudflare KV edge! Tautan interaktif aktif.'
+          : isCustom
+          ? 'Wiki berhasil dipublikasikan ke Server Mandiri! Tautan interaktif aktif.'
+          : `Wiki berhasil dipublikasikan ke tab sheet "${sheetName}" di Google Sheets!`),
     };
-  } catch (err) {
-    console.warn('Direct fetch warning on publish_wiki (likely CORS redirect):', err);
+  } catch (err: any) {
+    console.warn('Publish wiki request error:', err);
     return {
-      success: true,
+      success: false,
       public_url: compactPublicUrl,
       published_at: publishedAt,
       sheet_name: `Wiki - ${folderTitle}`,
-      message: `Data Wiki dikirim ke endpoint publikasi dan diperbarui. Tautan interaktif aktif!`,
+      message: err?.message || 'Gagal menghubungi endpoint publikasi Wiki. Periksa URL dan koneksi internet Anda.',
     };
   }
 }
 
 /**
- * Unpublishes an entire wiki from GAS (deletes the dedicated Wiki sheet tab from Google Sheets)
+ * Unpublishes an entire wiki from GAS / Worker (deletes the dedicated Wiki sheet tab or KV entry)
  */
 export async function unpublishWikiFromGAS(
   folderId: string,
   folderTitle: string,
-  gasUrl: string
+  gasUrl: string,
+  token?: string
 ): Promise<boolean> {
   if (!gasUrl || gasUrl.trim() === '') {
     return true;
   }
 
+  const cleanToken = (token || '').trim();
+  if (!cleanToken) {
+    console.warn('Unpublish wiki aborted: Token Publikasi belum diisi.');
+    return false;
+  }
+
+  const isGas = isGoogleAppsScriptUrl(gasUrl);
+  const bodyObj: Record<string, any> = {
+    action: 'unpublish_wiki',
+    id: folderId,
+    folder_id: folderId,
+    folder_title: folderTitle,
+  };
+  if (isGas) {
+    bodyObj.token = cleanToken;
+  }
+
+  const headers: Record<string, string> = isGas
+    ? { 'Content-Type': 'text/plain;charset=utf-8' }
+    : {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${cleanToken}`,
+      };
+
   try {
-    await fetch(gasUrl, {
+    const response = await fetch(gasUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'unpublish_wiki',
-        id: folderId,
-        folder_id: folderId,
-        folder_title: folderTitle,
-      }),
+      headers,
+      body: JSON.stringify(bodyObj),
     });
-    return true;
+    const json = await response.json().catch(() => null);
+    return Boolean(response.ok && (!json || json.success !== false));
   } catch (e) {
     console.warn('Unpublish wiki warning:', e);
-    return true;
+    return false;
   }
 }
 
@@ -452,14 +591,29 @@ export const GAS_SCRIPT_CODE_TEMPLATE = `/**
  * 1. Buka Google Sheets (sheets.new) dan beri nama file "Qalam Published Notes".
  * 2. Di menu atas, klik Extensions > Apps Script.
  * 3. Hapus semua kode di Code.gs dan gantikan dengan SELURUH skrip ini.
- * 4. Klik "Deploy" > "New deployment".
- * 5. Pilih type: "Web app".
- * 6. Execute as: "Me" (email Google Anda).
- * 7. Who has access: "Anyone" (wajib agar pembaca dapat mengakses catatan & wiki!).
- * 8. Klik "Deploy", beri izin akses Google, lalu Salin Web App URL.
- * 9. Tempelkan URL tersebut ke Pengaturan Qalam Note!
+ * 4. Buka Project Settings (ikon roda gigi) > Script properties > Add script property:
+ *    - Property: PUBLISH_TOKEN
+ *    - Value: String acak rahasia minimal 32 karakter
+ * 5. Klik "Deploy" > "New deployment".
+ * 6. Pilih type: "Web app".
+ * 7. Execute as: "Me" (email Google Anda).
+ * 8. Who has access: "Anyone" (wajib agar pembaca dapat mengakses catatan & wiki!).
+ * 9. Klik "Deploy", beri izin akses Google, lalu Salin Web App URL.
+ * 10. Tempelkan URL & PUBLISH_TOKEN tersebut ke Pengaturan Qalam Note!
  * ====================================================================
  */
+
+var PUBLISH_TOKEN = PropertiesService.getScriptProperties().getProperty('PUBLISH_TOKEN');
+
+function constantTimeEqualGAS(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  if (a.length !== b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
 
 function sanitizeSheetName(name) {
   var safe = (name || "Wiki").toString().replace(/[\/\\\\?*:\\[\\]]/g, "-").trim();
@@ -504,8 +658,25 @@ function findWikiSheet(ss, wikiId, folderTitle) {
 
 function doPost(e) {
   try {
-    var rawData = e.postData.contents;
+    var rawData = e && e.postData ? e.postData.contents : "";
     var data = JSON.parse(rawData);
+
+    var expectedToken = (PUBLISH_TOKEN || "").toString().trim();
+    if (!expectedToken) {
+      return ContentService.createTextOutput(JSON.stringify({
+        success: false,
+        message: "PUBLISH_TOKEN belum diatur di Project Settings > Script properties"
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    var incomingToken = (data && typeof data.token === "string") ? data.token.trim() : "";
+    if (!incomingToken || !constantTimeEqualGAS(incomingToken, expectedToken)) {
+      return ContentService.createTextOutput(JSON.stringify({
+        success: false,
+        message: "Unauthorized"
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var action = data.action || "publish";
 
@@ -807,8 +978,8 @@ function doGet(e) {
     "<span>&bull;</span>" +
     "<span>Tanggal Publikasi: <strong>" + new Date(foundNote.updated_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) + "</strong></span>" +
     "</div></div>" +
-    "<div class='content'>" + foundNote.html + "</div>" +
-    "<div class='footer'>Diterbitkan dari <a href='https://qalam-note.aiprojek01.my.id/' target='_blank' style='color:#2563eb;text-decoration:underline;font-weight:600;'>Qalam Note</a></div>" +
+    "<div class='content'>" + sanitizeGasHtml(foundNote.html) + "</div>" +
+    "<div class='footer'>Diterbitkan dari <a href='https://qalam-note.aiprojek01.my.id/' target='_blank' rel='noopener noreferrer' style='color:#2563eb;text-decoration:underline;font-weight:600;'>Qalam Note</a></div>" +
     "</div></body></html>";
 
   return HtmlService.createHtmlOutput(html).setTitle(foundNote.title);
@@ -817,5 +988,19 @@ function doGet(e) {
 function escapeHtml(text) {
   if (!text) return "";
   return text.toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+}
+
+function sanitizeGasHtml(raw) {
+  if (!raw) return "";
+  var s = String(raw);
+  s = s.replace(/<script\\b[\\s\\S]*?<\\/script>/gi, "");
+  s = s.replace(/<iframe\\b[\\s\\S]*?<\\/iframe>/gi, "");
+  s = s.replace(/<object\\b[\\s\\S]*?<\\/object>/gi, "");
+  s = s.replace(/<embed\\b[\\s\\S]*?<\\/embed>/gi, "");
+  s = s.replace(/<form\\b[\\s\\S]*?<\\/form>/gi, "");
+  s = s.replace(/<style\\b[\\s\\S]*?<\\/style>/gi, "");
+  s = s.replace(/on\\w+\\s*=\\s*("[^"]*"|'[^']*'|[^\\s>]+)/gi, "");
+  s = s.replace(/href\\s*=\\s*("[^"]*javascript:[^"]*"|'[^']*javascript:[^']*')/gi, 'href="#"');
+  return s;
 }
 `;

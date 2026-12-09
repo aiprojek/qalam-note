@@ -209,7 +209,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     },
     {
       id: 'sync_now',
-      title: isId ? 'Sinkronkan Sekarang (WebDAV / Dropbox)' : 'Sync Now (WebDAV / Dropbox)',
+      title: isId ? 'Sinkronkan Sekarang (Cloudflare / WebDAV / Server / Dropbox)' : 'Sync Now (Cloudflare / WebDAV / Server / Dropbox)',
       category: isId ? 'Sinkronisasi' : 'Sync',
       icon: RefreshCw,
       shortcut: 'Ctrl+S',

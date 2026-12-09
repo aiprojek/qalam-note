@@ -9,11 +9,203 @@ import katex from 'katex';
 import { isBlockRTL } from './rtl';
 import { getSyncAttachmentUrl } from './attachments';
 import { toRoman, toAlpha } from './listStyles';
+import { parseMarkdownToRawHtml } from './markdownParser';
 
 export interface MarkdownOptions {
   theme?: 'dark' | 'light';
   direction?: 'ltr' | 'rtl';
   withLineNumbers?: boolean;
+}
+
+const SAFE_KATEX_CSS_PROPS = new Set([
+  'height',
+  'width',
+  'min-width',
+  'max-width',
+  'top',
+  'bottom',
+  'left',
+  'right',
+  'vertical-align',
+  'margin',
+  'margin-top',
+  'margin-right',
+  'margin-bottom',
+  'margin-left',
+  'padding',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+  'border-width',
+  'border-top-width',
+  'border-right-width',
+  'border-bottom-width',
+  'border-left-width',
+  'border-style',
+  'border-top-style',
+  'border-right-style',
+  'border-bottom-style',
+  'border-left-style',
+  'border-color',
+  'font-size',
+  'line-height',
+  'transform',
+  'display',
+  'background-color',
+]);
+
+function isSafeKatexInlineStyle(styleValue: string): boolean {
+  if (!styleValue) return false;
+  if (/url\s*\(|expression\s*\(|javascript:|vbscript:|@import|behavior\s*:/i.test(styleValue)) {
+    return false;
+  }
+  const declarations = styleValue
+    .split(';')
+    .map((d) => d.trim())
+    .filter(Boolean);
+  if (declarations.length === 0) return false;
+  return declarations.every((decl) => {
+    const colonIdx = decl.indexOf(':');
+    if (colonIdx <= 0) return false;
+    const prop = decl.slice(0, colonIdx).trim().toLowerCase();
+    return SAFE_KATEX_CSS_PROPS.has(prop);
+  });
+}
+
+function getPurifierInstance(): any {
+  if (typeof (DOMPurify as any)?.sanitize === 'function') {
+    return DOMPurify;
+  }
+  const win = typeof window !== 'undefined' ? window : (globalThis as any)?.window;
+  if (win && typeof (DOMPurify as any) === 'function') {
+    return (DOMPurify as any)(win);
+  }
+  return DOMPurify;
+}
+
+let domPurifyHooksRegistered = false;
+
+function ensureDOMPurifyHooks(): any {
+  const purifier = getPurifierInstance();
+  if (domPurifyHooksRegistered || typeof purifier?.addHook !== 'function') return purifier;
+  domPurifyHooksRegistered = true;
+
+  purifier.addHook('uponSanitizeElement', (node: any) => {
+    if (!node || typeof node.nodeName !== 'string') return;
+    const tagName = node.nodeName.toLowerCase();
+    if (tagName === 'input') {
+      const el = node as Element;
+      const inputType = (el.getAttribute?.('type') || '').trim().toLowerCase();
+      if (inputType !== 'checkbox') {
+        el.parentNode?.removeChild(el);
+      }
+    }
+  });
+
+  purifier.addHook('uponSanitizeAttribute', (node: any, data: any) => {
+    if (!data || !node) return;
+    const attrName = (data.attrName || '').toLowerCase();
+    const tagName = (node.nodeName || '').toLowerCase();
+
+    if (attrName === 'style') {
+      const inKatex =
+        typeof (node as Element).closest === 'function' &&
+        Boolean((node as Element).closest('.katex'));
+      if (inKatex && isSafeKatexInlineStyle(data.attrValue || '')) {
+        data.forceKeepAttr = true;
+      }
+      return;
+    }
+
+    if (attrName === 'href' || attrName === 'xlink:href' || attrName === 'action' || attrName === 'formaction') {
+      const cleaned = (data.attrValue || '').replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+      if (
+        cleaned.startsWith('data:') ||
+        cleaned.startsWith('blob:') ||
+        cleaned.startsWith('javascript:') ||
+        cleaned.startsWith('vbscript:')
+      ) {
+        data.keepAttr = false;
+        data.attrValue = '';
+      }
+      return;
+    }
+
+    if (attrName === 'src' || attrName === 'poster') {
+      const cleaned = (data.attrValue || '').replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+      if (cleaned.startsWith('javascript:') || cleaned.startsWith('vbscript:')) {
+        data.keepAttr = false;
+        data.attrValue = '';
+        return;
+      }
+      if (cleaned.startsWith('data:')) {
+        const isSafeImgData =
+          tagName === 'img' &&
+          cleaned.startsWith('data:image/') &&
+          !cleaned.startsWith('data:image/svg+xml');
+        if (!isSafeImgData) {
+          data.keepAttr = false;
+          data.attrValue = '';
+        }
+      }
+    }
+  });
+
+  purifier.addHook('afterSanitizeAttributes', (node: any) => {
+    if (!node || typeof node.nodeName !== 'string') return;
+    if (node.nodeName.toLowerCase() === 'a') {
+      const el = node as Element;
+      const target = (el.getAttribute('target') || '').trim().toLowerCase();
+      if (target === '_blank') {
+        const existingRel = (el.getAttribute('rel') || '')
+          .split(/\s+/)
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean);
+        const relSet = new Set(existingRel);
+        relSet.add('noopener');
+        relSet.add('noreferrer');
+        el.setAttribute('rel', Array.from(relSet).join(' '));
+      }
+    }
+  });
+
+  return purifier;
+}
+
+export const QALAM_SANITIZE_CONFIG = {
+  USE_PROFILES: { html: true, mathMl: true, svg: true },
+  FORBID_TAGS: ['form', 'button', 'iframe', 'object', 'embed', 'use', 'style'],
+  FORBID_ATTR: ['style'],
+  ADD_TAGS: [
+    'div', 'span', 'details', 'summary', 'kbd', 'input', 'sup', 'sub', 'mark', 'del', 'ins',
+    'audio', 'source', 'figure', 'figcaption',
+    'math', 'semantics', 'mrow', 'mi', 'mo', 'mn', 'msup', 'msub', 'msubsup', 'mfrac',
+    'mroot', 'msqrt', 'mtable', 'mtr', 'mtd', 'annotation', 'mspace', 'mover', 'munder',
+    'munderover', 'mtext', 'mpadded', 'mphantom', 'svg', 'path', 'line',
+  ],
+  ADD_ATTR: [
+    'target', 'rel', 'disabled', 'checked', 'type', 'dir', 'class', 'id', 'href', 'src',
+    'alt', 'controls', 'download', 'start', 'data-wikilink', 'data-align', 'data-indent',
+    'data-attachment-id', 'data-line', 'data-tex', 'data-density', 'data-table-width',
+    'title', 'width', 'height',
+    'aria-hidden', 'aria-label', 'xmlns', 'viewBox', 'd', 'encoding', 'mathvariant', 'display',
+  ],
+  ADD_DATA_URI_TAGS: ['img'],
+  ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|data|blob|attachment):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
+};
+
+/**
+ * Unified HTML sanitizer for all Markdown previews, WYSIWYG editor hydration,
+ * paste handling, undo/redo snapshots, and public readers.
+ */
+export function sanitizeHtml(html: string): string {
+  if (!html) return '';
+  const purifier = ensureDOMPurifyHooks();
+  if (typeof purifier?.sanitize === 'function') {
+    return purifier.sanitize(html, QALAM_SANITIZE_CONFIG);
+  }
+  return html;
 }
 
 /**
@@ -136,179 +328,7 @@ export function convertEmoticonsAndShortcodes(text: string): string {
   return tokenized;
 }
 
-/**
- * Parses single and multilevel ordered and unordered lists and checklists into proper nested HTML
- */
-export function renderMultilevelLists(content: string, isLight: boolean): string {
-  const lines = content.split('\n');
-  const out: string[] = [];
-  const stack: { type: 'ul' | 'ol'; level: number }[] = [];
 
-  const closeDownTo = (targetLevel: number) => {
-    while (stack.length > 0 && stack[stack.length - 1].level > targetLevel) {
-      const top = stack.pop()!;
-      out.push(`</li></${top.type}>`);
-    }
-  };
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-
-    // Checkbox / Todo item
-    const todoMatch = line.match(/^([ \t]*)(-\s*\[[ xX]\])\s+(.*)$/);
-    if (todoMatch) {
-      closeDownTo(-1);
-      const isDone = todoMatch[2].toLowerCase().includes('x');
-      const spaces = todoMatch[1].replace(/\t/g, '  ').length;
-      const level = Math.floor(spaces / 2);
-      const itemText = todoMatch[3];
-      const isItemRtl = isBlockRTL(itemText);
-      const dirAttr = isItemRtl ? ' dir="rtl"' : ' dir="ltr"';
-      const flexDir = isItemRtl ? 'flex-row-reverse text-right font-arabic' : 'flex-row text-left';
-      const textStyle = isDone
-        ? (isLight ? 'line-through text-slate-500' : 'line-through text-slate-400')
-        : (isLight ? 'text-slate-900 font-medium' : 'text-slate-200');
-      const indentRem = level * 1.5;
-      const indentStyle = indentRem > 0 ? ` style="margin-left: ${indentRem}rem;"` : '';
-      out.push(
-        `<div${dirAttr} data-indent="${level}" class="qalam-todo-item flex items-start gap-2.5 my-1.5 ${flexDir}"${indentStyle}><input type="checkbox" ${isDone ? 'checked ' : ''}class="qalam-todo-checkbox mt-1 accent-blue-600 rounded cursor-pointer" /><span class="${textStyle}">${itemText}</span></div>`
-      );
-      continue;
-    }
-
-    let isOrdered = false;
-    let listTypeAttr = '1';
-    let bulletSymbol: string | null = null;
-    let itemText = '';
-    let spaces = 0;
-
-    // 1. Numbered: Decimals e.g. 1. or 1)
-    const decMatch = line.match(/^([ \t]*)(\d+)([\.\)])\s+(.*)$/);
-    if (decMatch) {
-      isOrdered = true;
-      spaces = decMatch[1].replace(/\t/g, '  ').length;
-      listTypeAttr = '1';
-      itemText = decMatch[4];
-    } else {
-      // 2. Numbered: Roman Uppercase e.g. I. or II.
-      const romanUpper = line.match(/^([ \t]*)([IVXLCDM]+)([\.\)])\s+(.*)$/);
-      if (romanUpper && /^[IVXLCDM]+$/.test(romanUpper[2])) {
-        isOrdered = true;
-        spaces = romanUpper[1].replace(/\t/g, '  ').length;
-        listTypeAttr = 'I';
-        itemText = romanUpper[4];
-      } else {
-        // 3. Numbered: Roman Lowercase e.g. i. or ii.
-        const romanLower = line.match(/^([ \t]*)(i{1,3}|iv|v|vi{0,3}|ix|x)([\.\)])\s+(.*)$/i);
-        if (romanLower && /^[ivx]+$/.test(romanLower[2].toLowerCase())) {
-          isOrdered = true;
-          spaces = romanLower[1].replace(/\t/g, '  ').length;
-          listTypeAttr = 'i';
-          itemText = romanLower[4];
-        } else {
-          // 4. Numbered: Alpha Uppercase e.g. A. or B.
-          const alphaUpper = line.match(/^([ \t]*)([A-Z])([\.\)])\s+(.*)$/);
-          if (alphaUpper) {
-            isOrdered = true;
-            spaces = alphaUpper[1].replace(/\t/g, '  ').length;
-            listTypeAttr = 'A';
-            itemText = alphaUpper[4];
-          } else {
-            // 5. Numbered: Alpha Lowercase e.g. a. or b.
-            const alphaLower = line.match(/^([ \t]*)([a-z])([\.\)])\s+(.*)$/);
-            if (alphaLower) {
-              isOrdered = true;
-              spaces = alphaLower[1].replace(/\t/g, '  ').length;
-              listTypeAttr = 'a';
-              itemText = alphaLower[4];
-            } else {
-              // 6. Bullet: symbols, icons, emojis e.g. -, *, +, •, ○, ■, ◆, ➔, ✔, ★, —, 📌
-              const bulletMatch = line.match(/^([ \t]*)([-*+•○■◆➔✔★—]|\p{Extended_Pictographic})\s+(.*)$/u);
-              if (bulletMatch) {
-                isOrdered = false;
-                spaces = bulletMatch[1].replace(/\t/g, '  ').length;
-                bulletSymbol = bulletMatch[2];
-                itemText = bulletMatch[3];
-              } else {
-                closeDownTo(-1);
-                out.push(line);
-                continue;
-              }
-            }
-          }
-        }
-      }
-    }
-
-    const level = Math.floor(spaces / 2);
-    const listTag: 'ul' | 'ol' = isOrdered ? 'ol' : 'ul';
-    const isItemRtl = isBlockRTL(itemText);
-    const dirAttr = isItemRtl ? ' dir="rtl"' : ' dir="ltr"';
-    const alignClass = isItemRtl ? ' text-right font-arabic' : ' text-left';
-    const textColor = isLight ? 'text-slate-900' : 'text-slate-200';
-
-    let tagBase = '';
-    if (isOrdered) {
-      const typeClass =
-        listTypeAttr === 'A'
-          ? 'list-[upper-alpha]'
-          : listTypeAttr === 'a'
-          ? 'list-[lower-alpha]'
-          : listTypeAttr === 'I'
-          ? 'list-[upper-roman]'
-          : listTypeAttr === 'i'
-          ? 'list-[lower-roman]'
-          : 'list-decimal';
-      tagBase = `ol type="${listTypeAttr}" class="${typeClass} pl-5 my-1.5 space-y-1"`;
-    } else {
-      if (bulletSymbol === '○') {
-        tagBase = `ul class="pl-5 my-1.5 space-y-1" style="list-style-type: circle;"`;
-      } else if (bulletSymbol === '■') {
-        tagBase = `ul class="pl-5 my-1.5 space-y-1" style="list-style-type: square;"`;
-      } else if (bulletSymbol && !['-', '*', '+', '•'].includes(bulletSymbol)) {
-        tagBase = `ul class="pl-5 my-1.5 space-y-1" style="list-style-type: '${bulletSymbol} ';"`;
-      } else {
-        tagBase = `ul class="list-disc pl-5 my-1.5 space-y-1"`;
-      }
-    }
-
-    if (stack.length === 0) {
-      stack.push({ type: listTag, level });
-      out.push(`<${tagBase}><li${dirAttr} class="my-0.5 ${textColor}${alignClass}">${itemText}`);
-    } else {
-      const current = stack[stack.length - 1];
-      if (level > current.level) {
-        stack.push({ type: listTag, level });
-        out.push(`<${tagBase}><li${dirAttr} class="my-0.5 ${textColor}${alignClass}">${itemText}`);
-      } else if (level < current.level) {
-        closeDownTo(level);
-        if (stack.length > 0 && stack[stack.length - 1].type !== listTag) {
-          const top = stack.pop()!;
-          out.push(`</li></${top.type}><${tagBase}>`);
-          stack.push({ type: listTag, level });
-        } else if (stack.length > 0) {
-          out.push('</li>');
-        } else {
-          stack.push({ type: listTag, level });
-          out.push(`<${tagBase}>`);
-        }
-        out.push(`<li${dirAttr} class="my-0.5 ${textColor}${alignClass}">${itemText}`);
-      } else {
-        if (current.type !== listTag) {
-          stack.pop();
-          out.push(`</li></${current.type}><${tagBase}>`);
-          stack.push({ type: listTag, level });
-        } else {
-          out.push('</li>');
-        }
-        out.push(`<li${dirAttr} class="my-0.5 ${textColor}${alignClass}">${itemText}`);
-      }
-    }
-  }
-
-  closeDownTo(-1);
-  return out.join('\n');
-}
 
 /**
  * Renders Markdown into HTML with [data-line] line markers for Bi-directional Sync Scrolling
@@ -489,430 +509,40 @@ export function markdownToHtml(
   }
 
   const theme: 'dark' | 'light' = opts.theme || 'dark';
-  const isLight = theme === 'light';
-
-  // Process emoticons and shortcodes first
-  let html = convertEmoticonsAndShortcodes(md);
-
-  // Math Blocks: $$...$$ (always LTR, multiline supported)
-  html = html.replace(/\$\$([\s\S]+?)\$\$/g, (_match, formula) => {
-    return renderKatex(formula, true, isLight);
-  });
-
-  // Math Inline: $...$ (always LTR, avoid matching currency like $10 or trailing/leading spaces)
-  html = html.replace(/(^|[^\$])\$([^\$\n\s](?:[^\$\n]*?[^\$\n\s])?)\$(?!\$)/g, (match, prefix, formula) => {
-    if (!formula.trim()) return match;
-    return prefix + renderKatex(formula, false, isLight);
-  });
-
-  // Fenced Code Blocks with language (always LTR, escape contents)
-  html = html.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_match, lang, code) => {
-    const escaped = code
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-    return isLight
-      ? `<div dir="ltr" class="qalam-code-block relative my-3 rounded-lg bg-slate-50 border border-slate-300 p-3.5 overflow-x-auto text-left"><div class="absolute right-2.5 top-1.5 text-[10px] text-slate-500 uppercase tracking-wider font-mono">${lang || 'code'}</div><pre class="font-mono text-sm text-slate-900 whitespace-pre-wrap break-all overflow-wrap-anywhere"><code>${escaped}</code></pre></div>`
-      : `<div dir="ltr" class="qalam-code-block relative my-3 rounded-lg bg-slate-900 border border-slate-800 p-3.5 overflow-x-auto text-left"><div class="absolute right-2.5 top-1.5 text-[10px] text-slate-400 uppercase tracking-wider font-mono">${lang || 'code'}</div><pre class="font-mono text-sm text-emerald-400 whitespace-pre-wrap break-all overflow-wrap-anywhere"><code>${escaped}</code></pre></div>`;
-  });
-
-  // Inline Code (always LTR, escape contents)
-  html = html.replace(/`([^`\n]+)`/g, (_match, code) => {
-    const escaped = code
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-    return isLight
-      ? `<code dir="ltr" class="px-1.5 py-0.5 rounded bg-slate-100 text-rose-700 font-mono text-xs border border-slate-300 font-medium whitespace-pre-wrap break-all overflow-wrap-anywhere">${escaped}</code>`
-      : `<code dir="ltr" class="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-xs border border-slate-700/50 whitespace-pre-wrap break-all overflow-wrap-anywhere">${escaped}</code>`;
-  });
-
-  // Headings with dynamic RTL alignment support
-  const formatHeading = (level: number, text: string) => {
-    const isHeadRtl = isBlockRTL(text);
-    const dirAttr = isHeadRtl ? ' dir="rtl"' : ' dir="ltr"';
-    const alignClass = isHeadRtl ? ' text-right font-arabic' : ' text-left';
-    const styleAttr = isHeadRtl
-      ? ' style="direction: rtl; text-align: right; unicode-bidi: isolate;"'
-      : ' style="direction: ltr; text-align: left; unicode-bidi: isolate;"';
-
-    if (isLight) {
-      switch (level) {
-        case 6:
-          return `<h6${dirAttr}${styleAttr} class="text-xs font-bold text-slate-700 mt-4 mb-1.5 uppercase tracking-wider${alignClass}">${text}</h6>`;
-        case 5:
-          return `<h5${dirAttr}${styleAttr} class="text-sm font-bold text-slate-800 mt-4 mb-2${alignClass}">${text}</h5>`;
-        case 4:
-          return `<h4${dirAttr}${styleAttr} class="text-base font-bold text-slate-900 mt-4 mb-2${alignClass}">${text}</h4>`;
-        case 3:
-          return `<h3${dirAttr}${styleAttr} class="text-lg font-bold text-slate-950 mt-5 mb-2.5${alignClass}">${text}</h3>`;
-        case 2:
-          return `<h2${dirAttr}${styleAttr} class="text-xl font-extrabold text-slate-950 mt-6 mb-3 pb-1 border-b border-slate-200${alignClass}">${text}</h2>`;
-        case 1:
-        default:
-          return `<h1${dirAttr}${styleAttr} class="text-2xl font-black text-slate-950 mt-6 mb-4 pb-2 border-b border-slate-300${alignClass}">${text}</h1>`;
-      }
-    } else {
-      switch (level) {
-        case 6:
-          return `<h6${dirAttr}${styleAttr} class="text-xs font-bold text-slate-300 mt-4 mb-1.5 uppercase tracking-wider${alignClass}">${text}</h6>`;
-        case 5:
-          return `<h5${dirAttr}${styleAttr} class="text-sm font-bold text-slate-200 mt-4 mb-2${alignClass}">${text}</h5>`;
-        case 4:
-          return `<h4${dirAttr}${styleAttr} class="text-base font-semibold text-slate-200 mt-4 mb-2${alignClass}">${text}</h4>`;
-        case 3:
-          return `<h3${dirAttr}${styleAttr} class="text-lg font-semibold text-slate-100 mt-5 mb-2.5${alignClass}">${text}</h3>`;
-        case 2:
-          return `<h2${dirAttr}${styleAttr} class="text-xl font-bold text-white mt-6 mb-3 pb-1 border-b border-slate-800${alignClass}">${text}</h2>`;
-        case 1:
-        default:
-          return `<h1${dirAttr}${styleAttr} class="text-2xl font-bold text-white mt-6 mb-4 pb-2 border-b border-slate-700${alignClass}">${text}</h1>`;
-      }
-    }
-  };
-
-  html = html.replace(/^###### (.*$)/gim, (_m, t) => formatHeading(6, t));
-  html = html.replace(/^##### (.*$)/gim, (_m, t) => formatHeading(5, t));
-  html = html.replace(/^#### (.*$)/gim, (_m, t) => formatHeading(4, t));
-  html = html.replace(/^### (.*$)/gim, (_m, t) => formatHeading(3, t));
-  html = html.replace(/^## (.*$)/gim, (_m, t) => formatHeading(2, t));
-  html = html.replace(/^# (.*$)/gim, (_m, t) => formatHeading(1, t));
-
-  // Horizontal rules
-  html = html.replace(
-    /^(?:---|\*\*\*|___)\s*$/gim,
-    isLight ? '<hr class="my-6 border-slate-300" />' : '<hr class="my-6 border-slate-700/80" />'
-  );
-
-  // Callouts / Admonitions: > [!NOTE], > [!TIP], > [!WARNING], > [!IMPORTANT]
-  html = html.replace(
-    /^>\s+\[!(NOTE|TIP|WARNING|IMPORTANT|CAUTION)\](?:\s+(.*))?$/gim,
-    (_match, type, title) => {
-      const upper = type.toUpperCase();
-      if (isLight) {
-        let borderColor = 'border-blue-600 bg-blue-50 text-blue-950';
-        let titleColor = 'text-blue-700';
-        let icon = 'ℹ️';
-        let label = title || 'Note';
-
-        if (upper === 'TIP') {
-          borderColor = 'border-emerald-600 bg-emerald-50 text-emerald-950';
-          titleColor = 'text-emerald-700';
-          icon = '💡';
-          label = title || 'Tip';
-        } else if (upper === 'WARNING' || upper === 'CAUTION') {
-          borderColor = 'border-amber-600 bg-amber-50 text-amber-950';
-          titleColor = 'text-amber-800';
-          icon = '⚠️';
-          label = title || 'Warning';
-        } else if (upper === 'IMPORTANT') {
-          borderColor = 'border-purple-600 bg-purple-50 text-purple-950';
-          titleColor = 'text-purple-700';
-          icon = '📌';
-          label = title || 'Important';
-        }
-
-        return `<div class="qalam-callout my-3 p-3 rounded-lg border-l-4 ${borderColor}"><div class="flex items-center gap-1.5 font-bold text-xs uppercase tracking-wide mb-1 ${titleColor}"><span>${icon}</span><span>${label}</span></div>`;
-      }
-
-      let borderColor = 'border-blue-500 bg-blue-950/30 text-blue-300';
-      let titleColor = 'text-blue-400';
-      let icon = 'ℹ️';
-      let label = title || 'Note';
-
-      if (upper === 'TIP') {
-        borderColor = 'border-emerald-500 bg-emerald-950/30 text-emerald-300';
-        titleColor = 'text-emerald-400';
-        icon = '💡';
-        label = title || 'Tip';
-      } else if (upper === 'WARNING' || upper === 'CAUTION') {
-        borderColor = 'border-amber-500 bg-amber-950/30 text-amber-300';
-        titleColor = 'text-amber-400';
-        icon = '⚠️';
-        label = title || 'Warning';
-      } else if (upper === 'IMPORTANT') {
-        borderColor = 'border-purple-500 bg-purple-950/30 text-purple-300';
-        titleColor = 'text-purple-400';
-        icon = '📌';
-        label = title || 'Important';
-      }
-
-      return `<div class="qalam-callout my-3 p-3 rounded-lg border-l-4 ${borderColor}"><div class="flex items-center gap-1.5 font-bold text-xs uppercase tracking-wide mb-1 ${titleColor}"><span>${icon}</span><span>${label}</span></div>`;
-    }
-  );
-
-  // Highlights: ==highlight text==
-  html = html.replace(
-    /==(.*?)==/g,
-    isLight
-      ? '<mark class="bg-amber-200 text-amber-900 px-1 py-0.5 rounded font-medium">$1</mark>'
-      : '<mark class="bg-amber-500/30 text-amber-200 px-1 py-0.5 rounded font-medium">$1</mark>'
-  );
-
-  // Underlines: <u>text</u> or <ins>text</ins>
-  html = html.replace(/<ins>(.*?)<\/ins>/gi, '<u class="underline underline-offset-2">$1</u>');
-
-  // Subscript ~text~ and Superscript ^text^
-  html = html.replace(/~([a-zA-Z0-9]+)~/g, '<sub>$1</sub>');
-  html = html.replace(/\^([a-zA-Z0-9]+)\^/g, '<sup>$1</sup>');
-
-  // Blockquotes with RTL detection and mirrored styling
-  html = html.replace(/^>\s+(.*$)/gim, (_match, quoteContent) => {
-    const isQuoteRtl = isBlockRTL(quoteContent);
-    if (isQuoteRtl) {
-      return isLight
-        ? `<blockquote dir="rtl" class="border-r-4 border-l-0 border-blue-600 bg-blue-50/70 pr-4 pl-0 py-2 my-3 text-slate-800 italic rounded-l text-right font-arabic break-words overflow-wrap-anywhere" style="direction: rtl; unicode-bidi: isolate; text-align: right;">${quoteContent}</blockquote>`
-        : `<blockquote dir="rtl" class="border-r-4 border-l-0 border-blue-500 bg-blue-950/20 pr-4 pl-0 py-2 my-3 text-slate-300 italic rounded-l text-right font-arabic break-words overflow-wrap-anywhere" style="direction: rtl; unicode-bidi: isolate; text-align: right;">${quoteContent}</blockquote>`;
-    }
-    return isLight
-      ? `<blockquote dir="ltr" class="border-l-4 border-blue-600 bg-blue-50/70 pl-4 py-2 my-3 text-slate-800 italic rounded-r text-left break-words overflow-wrap-anywhere" style="direction: ltr; unicode-bidi: isolate; text-align: left;">${quoteContent}</blockquote>`
-      : `<blockquote dir="ltr" class="border-l-4 border-blue-500 bg-blue-950/20 pl-4 py-2 my-3 text-slate-300 italic rounded-r text-left break-words overflow-wrap-anywhere" style="direction: ltr; unicode-bidi: isolate; text-align: left;">${quoteContent}</blockquote>`;
-  });
-
-  // Details / Collapsible Spoiler: <details><summary>Title</summary>Body</details>
-  html = html.replace(
-    /<details>([\s\S]*?)<\/details>/gi,
-    isLight
-      ? '<details class="my-3 p-3 bg-slate-50 rounded-lg border border-slate-300 text-slate-900 cursor-pointer">$1</details>'
-      : '<details class="my-3 p-3 bg-slate-900/60 rounded-lg border border-slate-800 text-slate-200 cursor-pointer">$1</details>'
-  );
-  html = html.replace(
-    /<summary>(.*?)<\/summary>/gi,
-    isLight
-      ? '<summary class="font-semibold text-blue-700 hover:text-blue-800 select-none cursor-pointer outline-none mb-2">$1</summary>'
-      : '<summary class="font-semibold text-blue-400 hover:text-blue-300 select-none cursor-pointer outline-none mb-2">$1</summary>'
-  );
-
-  // Keyboard tags: <kbd>Ctrl</kbd>
-  html = html.replace(
-    /<kbd>(.*?)<\/kbd>/gi,
-    isLight
-      ? '<kbd class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-xs border border-slate-300 shadow-xs">$1</kbd>'
-      : '<kbd class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-xs border border-slate-600 shadow-xs">$1</kbd>'
-  );
-
-  // Multilevel Lists & Checklists (supports unlimited indent levels, ordered and unordered lists)
-  html = renderMultilevelLists(html, isLight);
-
-  // Footnote references: [^1]
-  html = html.replace(/\[\^([a-zA-Z0-9_-]+)\](?!:)/g, '<sup class="qalam-footnote-ref font-mono text-[11px]"><a href="#fn-$1" class="text-blue-400 hover:underline">[$1]</a></sup>');
-
-  // Footnote definitions: [^1]: Note text
-  html = html.replace(
-    /^\[\^([a-zA-Z0-9_-]+)\]:\s+(.*$)/gim,
-    isLight
-      ? '<div id="fn-$1" class="qalam-footnote-def text-xs text-slate-600 my-2 pt-2 border-t border-slate-300 font-sans"><span class="font-mono font-bold text-blue-700">[$1]</span> $2</div>'
-      : '<div id="fn-$1" class="qalam-footnote-def text-xs text-slate-400 my-2 pt-2 border-t border-slate-700/60 font-sans"><span class="font-mono font-bold text-blue-400">[$1]</span> $2</div>'
-  );
-
-  // Bold & Italic
-  html = html.replace(/\*\*\*(.*?)\*\*\*/g, '<strong><em>$1</em></strong>');
-  html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-  html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
-  html = html.replace(/~~(.*?)~~/g, isLight ? '<del class="text-slate-500">$1</del>' : '<del class="text-slate-400">$1</del>');
-
-  // Images: ![alt](url)
-  html = html.replace(
-    /!\[(.*?)\]\((.*?)\)/g,
-    (_match, altText, imgUrl) => {
-      const isAltRtl = isBlockRTL(altText);
-      const alignClass = isAltRtl ? ' text-right font-arabic' : ' text-left';
-      let resolvedUrl = imgUrl;
-      if (imgUrl.startsWith('attachment:')) {
-        const id = imgUrl.replace('attachment:', '').trim();
-        resolvedUrl = getSyncAttachmentUrl(id) || imgUrl;
-      }
-      return isLight
-        ? `<figure class="my-3"><img src="${resolvedUrl}" alt="${altText}" class="max-w-full rounded-md border border-slate-200 shadow-sm" /><figcaption class="text-xs text-slate-600 mt-1 italic${alignClass}">${altText}</figcaption></figure>`
-        : `<figure class="my-3"><img src="${resolvedUrl}" alt="${altText}" class="max-w-full rounded-md border border-slate-700 shadow-md" /><figcaption class="text-xs text-slate-400 mt-1 italic${alignClass}">${altText}</figcaption></figure>`;
-    }
-  );
-
-  // HTML Audio and Image tags with attachment: URLs
-  html = html.replace(/(src|href)=["'](attachment:[a-zA-Z0-9_-]+)["']/g, (_m, attr, ref) => {
-    const id = ref.replace('attachment:', '').trim();
-    const resolved = getSyncAttachmentUrl(id);
-    return resolved ? `${attr}="${resolved}"` : `${attr}="${ref}"`;
-  });
-
-  // Links: [text](url) - Supports web URLs and native attachment:id references
-  html = html.replace(
-    /\[(.*?)\]\((.*?)\)/g,
-    (_match, linkText, linkUrl) => {
-      if (linkUrl.startsWith('attachment:')) {
-        const id = linkUrl.replace('attachment:', '').trim();
-        const resolved = getSyncAttachmentUrl(id);
-        const cleanName = linkText.replace(/[^\w\s.-]/g, '').trim() || 'attachment';
-        const hrefVal = resolved || linkUrl;
-        return isLight
-          ? `<a href="${hrefVal}" download="${cleanName}" data-attachment-id="${id}" class="inline-flex items-center gap-1.5 px-2.5 py-1 my-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 font-medium text-xs border border-blue-200 shadow-2xs transition"><span class="opacity-75">📎</span><span>${linkText}</span></a>`
-          : `<a href="${hrefVal}" download="${cleanName}" data-attachment-id="${id}" class="inline-flex items-center gap-1.5 px-2.5 py-1 my-1 rounded-md bg-blue-950/40 hover:bg-blue-900/60 text-blue-300 font-medium text-xs border border-blue-800/60 shadow-2xs transition"><span class="opacity-75">📎</span><span>${linkText}</span></a>`;
-      }
-      return isLight
-        ? `<a href="${linkUrl}" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-700 font-medium underline underline-offset-2 transition break-all overflow-wrap-anywhere">${linkText}</a>`
-        : `<a href="${linkUrl}" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:text-blue-300 underline underline-offset-2 transition break-all overflow-wrap-anywhere">${linkText}</a>`;
-    }
-  );
-
-  // WikiLinks: [[Target Note]] or [[Target Note|Display Alias]]
-  html = html.replace(/\[\[([^\]\|]+)(?:\|([^\]]+))?\]\]/g, (_match, target, alias) => {
-    const targetTitle = target.trim();
-    const displayText = (alias || target).trim();
-    const encodedTarget = encodeURIComponent(targetTitle);
-    return isLight
-      ? `<a href="#wikilink-${encodedTarget}" data-wikilink="${encodedTarget}" class="qalam-wikilink inline-flex items-center gap-1 font-semibold text-blue-600 hover:text-blue-800 underline decoration-blue-300 hover:decoration-blue-600 decoration-1 underline-offset-2 transition break-all overflow-wrap-anywhere"><span class="text-[11px] opacity-75">🔗</span><span>${displayText}</span></a>`
-      : `<a href="#wikilink-${encodedTarget}" data-wikilink="${encodedTarget}" class="qalam-wikilink inline-flex items-center gap-1 font-semibold text-blue-400 hover:text-blue-300 underline decoration-blue-500/60 hover:decoration-blue-300 decoration-1 underline-offset-2 transition break-all overflow-wrap-anywhere"><span class="text-[11px] opacity-75">🔗</span><span>${displayText}</span></a>`;
-  });
-
-  // Tables: markdown table parsing with RTL cell alignment
-  const tableRegex = /\|(.+)\|\n\|(?:\s*[-:]+[-| :]*)\|\n((?:\|.*\|\n?)*)/g;
-  html = html.replace(tableRegex, (_match, headerLine, bodyLines) => {
-    const headers = headerLine.split('|').map((h: string) => h.trim()).filter((h: string) => h.length > 0);
-    const rows = bodyLines
-      .trim()
-      .split('\n')
-      .map((row: string) =>
-        row
-          .split('|')
-          .map((cell: string) => cell.trim())
-          .filter((cell: string) => cell.length > 0)
-      );
-
-    const thead = `<tr>${headers.map((h: string) => {
-      const isCellRtl = isBlockRTL(h);
-      const align = isCellRtl ? 'text-right font-arabic' : 'text-left';
-      return `<th class="px-3 py-2 ${isLight ? 'bg-slate-100 text-slate-900 border-slate-300' : 'bg-slate-800 text-slate-200 border-slate-700'} ${align} font-bold text-xs border" ${isCellRtl ? 'dir="rtl"' : 'dir="ltr"'}>${h}</th>`;
-    }).join('')}</tr>`;
-
-    const tbody = rows
-      .map(
-        (row: string[]) =>
-          `<tr>${row.map((cell: string) => {
-            const isCellRtl = isBlockRTL(cell);
-            const align = isCellRtl ? 'text-right font-arabic' : 'text-left';
-            return `<td class="px-3 py-2 border ${isLight ? 'border-slate-200 text-slate-800' : 'border-slate-700/70 text-slate-300'} text-xs ${align}" ${isCellRtl ? 'dir="rtl"' : 'dir="ltr"'}>${cell}</td>`;
-          }).join('')}</tr>`
-      )
-      .join('');
-
-    return `<div class="qalam-table-wrapper my-4 w-full overflow-x-auto custom-scrollbar rounded-lg border ${isLight ? 'border-slate-300' : 'border-slate-700/80'} shadow-2xs"><table class="w-full border-collapse ${isLight ? 'border-slate-300' : 'border-slate-700'} text-sm"><thead>${thead}</thead><tbody>${tbody}</tbody></table></div>`;
-  });
-
-  // Directional blocks: <div dir="rtl"> or <div dir="ltr">
-  html = html.replace(/<div\s+dir="(rtl|ltr)"[^>]*>([\s\S]*?)<\/div>/gi, (_match, dir, inner) => {
-    const isRtlBlock = dir.toLowerCase() === 'rtl';
-    const innerBlocks = inner.trim().split(/\n\n+/);
-    const renderedInner = innerBlocks
-      .map((b: string) => {
-        const trimmed = b.trim();
-        if (!trimmed) return '';
-        if (
-          trimmed.startsWith('<h') ||
-          trimmed.startsWith('<div') ||
-          trimmed.startsWith('<blockquote') ||
-          trimmed.startsWith('<table') ||
-          trimmed.startsWith('<li')
-        ) {
-          return trimmed;
-        }
-        return isLight
-          ? `<p class="my-2 leading-relaxed text-slate-900 ${isRtlBlock ? 'text-right font-arabic' : 'text-left'}">${trimmed.replace(/\n/g, '<br/>')}</p>`
-          : `<p class="my-2 leading-relaxed text-slate-200 ${isRtlBlock ? 'text-right font-arabic' : 'text-left'}">${trimmed.replace(/\n/g, '<br/>')}</p>`;
-      })
-      .filter(Boolean)
-      .join('\n');
-
-    return `<div dir="${dir}" class="my-3 ${isRtlBlock ? 'text-right' : 'text-left'}" style="direction: ${dir}; text-align: ${isRtlBlock ? 'right' : 'left'}; unicode-bidi: isolate;">\n${renderedInner}\n</div>`;
-  });
-
-  // Directional divs and spans: <div dir="rtl">...</div> or <span dir="rtl">...</span>
-  html = html.replace(/<div\s+dir="(rtl|ltr)"[^>]*>([\s\S]*?)<\/div>/gi, (_match, dir, inner) => {
-    const isRtl = dir.toLowerCase() === 'rtl';
-    return `<div dir="${dir}" class="${isRtl ? 'text-right font-arabic' : 'text-left'}" style="direction: ${dir}; unicode-bidi: isolate; text-align: ${isRtl ? 'right' : 'left'};">${inner}</div>`;
-  });
-
-  html = html.replace(/<span\s+dir="(rtl|ltr)"[^>]*>([\s\S]*?)<\/span>/gi, (_match, dir, inner) => {
-    const isRtlSpan = dir.toLowerCase() === 'rtl';
-    return `<span dir="${dir}" class="${isRtlSpan ? 'text-right font-arabic' : 'text-left'}" style="direction: ${dir}; unicode-bidi: isolate; text-align: ${isRtlSpan ? 'right' : 'left'};">${inner}</span>`;
-  });
-
-  // Paragraphs (lines separated by double newlines)
-  const blocks = html.split(/\n\n+/);
-  html = blocks
-    .map((block) => {
-      block = block.trim();
-      if (!block) return '';
-      // Don't wrap tags that are already block level
-      if (
-        block.startsWith('<h') ||
-        block.startsWith('<div') ||
-        block.startsWith('</div') ||
-        block.startsWith('<p') ||
-        block.startsWith('</p') ||
-        block.startsWith('<ul') ||
-        block.startsWith('</ul') ||
-        block.startsWith('<ol') ||
-        block.startsWith('</ol') ||
-        block.startsWith('<li') ||
-        block.startsWith('</li') ||
-        block.startsWith('<blockquote') ||
-        block.startsWith('</blockquote') ||
-        block.startsWith('<hr') ||
-        block.startsWith('<table') ||
-        block.startsWith('</table') ||
-        block.startsWith('<figure') ||
-        block.startsWith('</figure') ||
-        block.startsWith('<details') ||
-        block.startsWith('</details') ||
-        block.startsWith('<pre') ||
-        block.startsWith('</pre') ||
-        block.startsWith('</')
-      ) {
-        return block;
-      }
-      const isParagraphRtl = isBlockRTL(block);
-      const dirAttr = isParagraphRtl ? ' dir="rtl"' : ' dir="ltr"';
-      const alignClass = isParagraphRtl ? ' text-right font-arabic' : ' text-left';
-      const styleAttr = isParagraphRtl
-        ? ' style="direction: rtl; unicode-bidi: isolate; text-align: right;"'
-        : ' style="direction: ltr; unicode-bidi: isolate; text-align: left;"';
-      return isLight
-        ? `<p${dirAttr}${styleAttr} class="my-2 leading-relaxed text-slate-900 font-normal${alignClass}">${block.replace(/\n/g, '<br/>')}</p>`
-        : `<p${dirAttr}${styleAttr} class="my-2 leading-relaxed text-slate-200 font-normal${alignClass}">${block.replace(/\n/g, '<br/>')}</p>`;
-    })
-    .join('\n');
-
-  return DOMPurify.sanitize(html, {
-    USE_PROFILES: { html: true, mathMl: true, svg: true },
-    ADD_TAGS: [
-      'div', 'span', 'details', 'summary', 'kbd', 'input', 'sup', 'sub', 'mark', 'del', 'ins',
-      'audio', 'source', 'figure', 'figcaption',
-      'math', 'semantics', 'mrow', 'mi', 'mo', 'mn', 'msup', 'msub', 'msubsup', 'mfrac',
-      'mroot', 'msqrt', 'mtable', 'mtr', 'mtd', 'annotation', 'mspace', 'mover', 'munder',
-      'munderover', 'mtext', 'mpadded', 'mphantom', 'svg', 'path', 'line', 'use'
-    ],
-    ADD_ATTR: [
-      'target', 'disabled', 'checked', 'type', 'dir', 'style', 'class', 'id', 'href', 'src',
-      'alt', 'controls', 'data-wikilink', 'title', 'width', 'height', 'data-line', 'data-tex',
-      'aria-hidden', 'aria-label', 'xmlns', 'viewBox', 'd', 'encoding', 'mathvariant', 'display'
-    ],
-    ADD_DATA_URI_TAGS: ['img', 'audio', 'source', 'video'],
-    ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|data|blob|attachment):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
-  });
+  const rawHtml = parseMarkdownToRawHtml(md, { theme, direction: opts.direction });
+  return sanitizeHtml(rawHtml);
 }
 
 /**
  * Converts basic HTML back to clean Markdown
  */
-export function htmlToMarkdown(html: string): string {
+export function htmlToMarkdown(html: string, noteDirection: 'ltr' | 'rtl' = 'ltr'): string {
   if (!html) return '';
 
   const div = document.createElement('div');
   div.innerHTML = html;
 
+  const blockTagSet = new Set([
+    'div', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'ul', 'ol', 'blockquote', 'table', 'pre', 'hr', 'figure', 'details',
+  ]);
+
   function traverse(node: Node): string {
     if (node.nodeType === Node.TEXT_NODE) {
-      return node.textContent || '';
+      const text = node.textContent || '';
+      const parentEl = node.parentElement;
+      if (
+        parentEl &&
+        /^[ \t]*\n[ \t]*$/.test(text) &&
+        !parentEl.closest('pre, code, p, span, li, blockquote, h1, h2, h3, h4, h5, h6')
+      ) {
+        const prevTag = (node.previousSibling as HTMLElement | null)?.tagName?.toLowerCase();
+        const nextTag = (node.nextSibling as HTMLElement | null)?.tagName?.toLowerCase();
+        if ((prevTag && blockTagSet.has(prevTag)) || (nextTag && blockTagSet.has(nextTag))) {
+          return '';
+        }
+      }
+      return text;
     }
 
     if (node.nodeType !== Node.ELEMENT_NODE) {
@@ -953,25 +583,54 @@ export function htmlToMarkdown(html: string): string {
         return `==${children}==`;
       case 'sub':
         return `~${children}~`;
-      case 'sup':
+      case 'sup': {
+        if (el.classList.contains('qalam-footnote-ref')) {
+          const anchor = el.querySelector('a');
+          const href = anchor?.getAttribute('href') || '';
+          let fnId = '';
+          if (href.startsWith('#fn-')) {
+            fnId = href.slice('#fn-'.length).trim();
+          }
+          if (!fnId) {
+            fnId = (el.textContent || '').replace(/^\[|\]$/g, '').trim();
+          }
+          return fnId ? `[^${fnId}]` : children;
+        }
         return `^${children}^`;
+      }
       case 'code':
         return el.parentElement?.tagName.toLowerCase() === 'pre' ? children : `\`${children}\``;
       case 'pre':
         return `\n\`\`\`\n${children.trim()}\n\`\`\`\n\n`;
-      case 'blockquote':
-        return `\n> ${children.trim()}\n\n`;
+      case 'blockquote': {
+        const quotedLines = children
+          .trim()
+          .split('\n')
+          .map((line) => (line.trim() ? `> ${line}` : '>'))
+          .join('\n');
+        return `\n${quotedLines}\n\n`;
+      }
       case 'table': {
         const rows = Array.from(el.querySelectorAll('tr'));
         if (rows.length === 0) return children;
         let tableMd = '\n';
         rows.forEach((row, idx) => {
-          const cells = Array.from(row.querySelectorAll('th, td')).map((c) =>
+          const cellEls = Array.from(row.querySelectorAll('th, td'));
+          const cells = cellEls.map((c) =>
             (c.textContent || '').trim().replace(/\|/g, '\\|')
           );
           tableMd += `| ${cells.join(' | ')} |\n`;
           if (idx === 0) {
-            tableMd += `| ${cells.map(() => '---').join(' | ')} |\n`;
+            const separators = cellEls.map((c) => {
+              const dataAlign = c.getAttribute('data-align')?.toLowerCase();
+              const styleAlign = (c as HTMLElement).style?.textAlign?.toLowerCase();
+              const resolvedAlign = dataAlign || styleAlign || '';
+              if (resolvedAlign === 'center') return ':---:';
+              if (resolvedAlign === 'right') return '---:';
+              if (resolvedAlign === 'left') return ':---';
+              return '---';
+            });
+            tableMd += `| ${separators.join(' | ')} |\n`;
           }
         });
         return `${tableMd}\n`;
@@ -1035,9 +694,10 @@ export function htmlToMarkdown(html: string): string {
           } else {
             const parentUl = el.parentElement as HTMLUListElement;
             const listStyle = parentUl?.style?.listStyleType || '';
+            const ulClass = parentUl?.className || '';
             let marker = '-';
-            if (listStyle === 'circle') marker = '○';
-            else if (listStyle === 'square') marker = '■';
+            if (listStyle === 'circle' || ulClass.includes('list-[circle]')) marker = '○';
+            else if (listStyle === 'square' || ulClass.includes('list-[square]')) marker = '■';
             else if (listStyle.includes("'") || listStyle.includes('"')) {
               const cleaned = listStyle.replace(/['"]/g, '').trim();
               if (cleaned) marker = cleaned;
@@ -1095,6 +755,10 @@ export function htmlToMarkdown(html: string): string {
       case 'br':
         return '\n';
       case 'span': {
+        if (el.classList.contains('qalam-math-block') || el.classList.contains('katex-display')) {
+          const tex = el.getAttribute('data-tex') || el.querySelector('annotation')?.textContent || '';
+          if (tex) return `\n$$\n${tex.trim()}\n$$\n\n`;
+        }
         if (el.classList.contains('qalam-math-inline') || el.classList.contains('katex')) {
           const tex = el.getAttribute('data-tex') || el.querySelector('annotation')?.textContent || '';
           if (tex) return `$${tex}$`;
@@ -1109,8 +773,22 @@ export function htmlToMarkdown(html: string): string {
         return children;
       case 'div':
       case 'p': {
+        if (el === div) {
+          return children;
+        }
         if (el.closest('li')) {
           return children.trim();
+        }
+        if (el.classList.contains('qalam-code-block')) {
+          const preEl = el.querySelector('pre');
+          const codeEl = preEl?.querySelector('code') || el.querySelector('code');
+          const labelDiv = Array.from(el.children).find(
+            (c) => c.tagName.toLowerCase() === 'div' && !c.querySelector('pre')
+          );
+          const rawLang = (labelDiv?.textContent || '').trim();
+          const lang = rawLang && rawLang.toLowerCase() !== 'code' ? rawLang : '';
+          const codeText = (codeEl?.textContent ?? preEl?.textContent ?? '').replace(/\n$/, '');
+          return `\n\`\`\`${lang}\n${codeText}\n\`\`\`\n\n`;
         }
         const isCallout = el.classList.contains('qalam-callout');
         if (isCallout) {
@@ -1118,25 +796,33 @@ export function htmlToMarkdown(html: string): string {
         }
         const isMathBlock = el.classList.contains('qalam-math-block');
         if (isMathBlock) {
-          const tex = el.getAttribute('data-tex') || el.querySelector('annotation')?.textContent || (el.textContent || '').replace(/\$\$/g, '').trim();
-          return `\n$$\n${tex}\n$$\n\n`;
+          const tex =
+            el.getAttribute('data-tex') ||
+            el.querySelector('annotation')?.textContent ||
+            (el.textContent || '').replace(/\$\$/g, '').trim();
+          return `\n$$\n${tex.trim()}\n$$\n\n`;
         }
-        const isCheckbox = el.querySelector('input[type="checkbox"]');
-        if (isCheckbox) {
-          const checked = (isCheckbox as HTMLInputElement).checked;
+        const directCheckbox = el.querySelector(':scope > input[type="checkbox"]');
+        if (directCheckbox) {
+          const checked = (directCheckbox as HTMLInputElement).checked;
           const text = children.replace(/<input[^>]*>/, '').trim();
           const dataIndent = parseInt(el.getAttribute('data-indent') || '0', 10);
           const indent = '  '.repeat(Math.max(0, dataIndent));
-          return `\n${indent}- [${checked ? 'x' : ' '}] ${text}\n`;
+          const prevIsTodo = Boolean(el.previousElementSibling?.querySelector(':scope > input[type="checkbox"]'));
+          const nextIsTodo = Boolean(el.nextElementSibling?.querySelector(':scope > input[type="checkbox"]'));
+          return `${prevIsTodo ? '' : '\n'}${indent}- [${checked ? 'x' : ' '}] ${text}${nextIsTodo ? '\n' : '\n\n'}`;
         }
         const isFootnoteDef = el.classList.contains('qalam-footnote-def') || el.id?.startsWith('fn-');
         if (isFootnoteDef && el.id) {
           const fnId = el.id.replace(/^fn-/, '');
-          const cleanText = (el.textContent || '').replace(new RegExp(`^\\[${fnId}\\]`), '').trim();
-          return `\n[^${fnId}]: ${cleanText}\n`;
+          const cleanText = children.trim().replace(new RegExp(`^\\[${fnId}\\]`), '').trim();
+          return `\n[^${fnId}]: ${cleanText}\n\n`;
         }
-        const dir = el.getAttribute('dir');
-        if (dir) {
+        const dir = el.getAttribute('dir')?.toLowerCase();
+        const inheritedDir =
+          el.parentElement?.closest('[dir="rtl"], [dir="ltr"]')?.getAttribute('dir')?.toLowerCase() ||
+          noteDirection;
+        if ((dir === 'ltr' || dir === 'rtl') && dir !== inheritedDir) {
           return `\n\n<div dir="${dir}">\n\n${children.trim()}\n\n</div>\n\n`;
         }
         return `\n${children.trim()}\n\n`;

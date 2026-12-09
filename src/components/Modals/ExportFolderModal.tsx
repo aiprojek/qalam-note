@@ -10,8 +10,10 @@ import {
   Check,
   AlertCircle,
   FileText,
+  Lock,
 } from 'lucide-react';
 import type { Folder, Note, AppLanguage } from '../../types';
+import { isVaultUnlocked } from '../../services/crypto';
 
 interface ExportFolderModalProps {
   isOpen: boolean;
@@ -42,6 +44,8 @@ export const ExportFolderModal: React.FC<ExportFolderModalProps> = ({
   const [loadingFormat, setLoadingFormat] = useState<string | null>(null);
 
   if (!isOpen || !folder) return null;
+
+  const hasLockedNotes = notes.some((n) => n.is_encrypted) && !isVaultUnlocked();
 
   const handleAction = async (format: 'all' | 'markdown' | 'docx' | 'html' | 'pdf') => {
     try {
@@ -172,6 +176,23 @@ export const ExportFolderModal: React.FC<ExportFolderModalProps> = ({
             Arsip &bull; ZIP
           </span>
         </div>
+
+        {/* Locked E2EE Vault Notice Banner */}
+        {hasLockedNotes && (
+          <div className="mx-4 mt-3 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs flex items-start gap-2.5 animate-in fade-in duration-150">
+            <Lock className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" />
+            <div>
+              <p className="font-semibold mb-0.5">
+                {isId ? 'Sebagian Catatan Terenkripsi (Brankas Terkunci)' : 'Encrypted Notes Inside (Vault Locked)'}
+              </p>
+              <p className="text-[11px] leading-relaxed opacity-90">
+                {isId
+                  ? 'Folder ini memuat catatan terenkripsi saat brankas terkunci. Buka brankas di Pengaturan agar seluruh catatan terenkripsi dapat diekspor secara utuh.'
+                  : 'This notebook contains encrypted notes while your vault is locked. Unlock your vault in Settings so all notes can be exported fully.'}
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Options List */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-2.5 flex-1">

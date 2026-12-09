@@ -24,9 +24,8 @@ import {
   ShieldCheck,
   CopySlash,
 } from 'lucide-react';
-import DOMPurify from 'dompurify';
 import type { Note, KanbanBoardData, KanbanCardItem, KanbanPriority } from '../types';
-import { markdownToHtml, wrapTablesWithScrollContainer } from '../utils/markdown';
+import { markdownToHtml, wrapTablesWithScrollContainer, sanitizeHtml } from '../utils/markdown';
 import { getNoteDirection } from '../utils/rtl';
 import { calculateKanbanStats, markdownToKanbanData, kanbanDataToMarkdown } from '../utils/kanbanSerializer';
 import { decryptWithPassword } from '../services/crypto';
@@ -414,21 +413,7 @@ export const PublicReaderView: React.FC<PublicReaderViewProps> = ({
         const md = kanbanDataToMarkdown(kanbanData, title);
         rawHtml = markdownToHtml(md, { theme, direction: isRtl ? 'rtl' : 'ltr' });
       } else if (decryptedData.body_html && decryptedData.body_html.trim()) {
-        rawHtml = DOMPurify.sanitize(decryptedData.body_html.trim(), {
-          ADD_TAGS: [
-            'div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-            'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
-            'blockquote', 'pre', 'code', 'hr', 'a', 'img', 'br',
-            'details', 'summary', 'kbd', 'input', 'sup', 'sub', 'mark', 'del', 'ins',
-            'audio', 'source', 'figure', 'figcaption', 'iframe', 'b', 'strong', 'i', 'em', 'u', 's'
-          ],
-          ADD_ATTR: [
-            'target', 'disabled', 'checked', 'type', 'dir', 'style', 'class', 'id',
-            'href', 'src', 'alt', 'controls', 'data-wikilink', 'title', 'width', 'height',
-            'allow', 'allowfullscreen', 'align', 'valign'
-          ],
-          ADD_DATA_URI_TAGS: ['img', 'audio', 'source', 'video'],
-        });
+        rawHtml = sanitizeHtml(decryptedData.body_html.trim());
       } else if (decryptedData.body && decryptedData.body.trim()) {
         rawHtml = markdownToHtml(decryptedData.body, { theme, direction: isRtl ? 'rtl' : 'ltr' });
       }
@@ -441,41 +426,13 @@ export const PublicReaderView: React.FC<PublicReaderViewProps> = ({
       const content = remoteNote.html.trim();
       const hasBlockTags = /<(?:p|h[1-6]|ul|ol|li|table|div|blockquote|pre|span|b|strong|i|em)\b[^>]*>/i.test(content);
       if (hasBlockTags) {
-        rawHtml = DOMPurify.sanitize(content, {
-          ADD_TAGS: [
-            'div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-            'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
-            'blockquote', 'pre', 'code', 'hr', 'a', 'img', 'br',
-            'details', 'summary', 'kbd', 'input', 'sup', 'sub', 'mark', 'del', 'ins',
-            'audio', 'source', 'figure', 'figcaption', 'iframe', 'b', 'strong', 'i', 'em', 'u', 's'
-          ],
-          ADD_ATTR: [
-            'target', 'disabled', 'checked', 'type', 'dir', 'style', 'class', 'id',
-            'href', 'src', 'alt', 'controls', 'data-wikilink', 'title', 'width', 'height',
-            'allow', 'allowfullscreen', 'align', 'valign'
-          ],
-          ADD_DATA_URI_TAGS: ['img', 'audio', 'source', 'video'],
-        });
+        rawHtml = sanitizeHtml(content);
       } else {
         rawHtml = markdownToHtml(content, { theme, direction: isRtl ? 'rtl' : 'ltr' });
       }
     } else if (note?.body_html && note.body_html.trim()) {
       // 2. Local note WYSIWYG HTML (note.body_html)
-      rawHtml = DOMPurify.sanitize(note.body_html.trim(), {
-        ADD_TAGS: [
-          'div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-          'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
-          'blockquote', 'pre', 'code', 'hr', 'a', 'img', 'br',
-          'details', 'summary', 'kbd', 'input', 'sup', 'sub', 'mark', 'del', 'ins',
-          'audio', 'source', 'figure', 'figcaption', 'iframe', 'b', 'strong', 'i', 'em', 'u', 's'
-        ],
-        ADD_ATTR: [
-          'target', 'disabled', 'checked', 'type', 'dir', 'style', 'class', 'id',
-          'href', 'src', 'alt', 'controls', 'data-wikilink', 'title', 'width', 'height',
-          'allow', 'allowfullscreen', 'align', 'valign'
-        ],
-        ADD_DATA_URI_TAGS: ['img', 'audio', 'source', 'video'],
-      });
+      rawHtml = sanitizeHtml(note.body_html.trim());
     } else if (note?.body && note.body.trim()) {
       // 3. Local note Markdown body (note.body)
       rawHtml = markdownToHtml(note.body, { theme, direction: isRtl ? 'rtl' : 'ltr' });

@@ -10,8 +10,10 @@ import {
   Loader2,
   File,
   AlertCircle,
+  Lock,
 } from 'lucide-react';
 import type { Note, AppLanguage } from '../../types';
+import { isVaultUnlocked } from '../../services/crypto';
 
 interface ExportNoteModalProps {
   isOpen: boolean;
@@ -52,7 +54,10 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
 
   if (!isOpen || !note) return null;
 
+  const isLocked = Boolean(note.is_encrypted && !isVaultUnlocked());
+
   const handleAction = async (format: string, action: () => Promise<void> | void) => {
+    if (isLocked) return;
     try {
       setErrorMessage(null);
       setLoadingFormat(format);
@@ -178,6 +183,23 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
           <span>🕒 {new Date(note.updated_time).toLocaleDateString()}</span>
         </div>
 
+        {/* Locked E2EE Vault Notice Banner */}
+        {isLocked && (
+          <div className="mx-4 mt-3 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs flex items-start gap-2.5 animate-in fade-in duration-150">
+            <Lock className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" />
+            <div>
+              <p className="font-semibold mb-0.5">
+                {isId ? 'Catatan Terenkripsi (Brankas Terkunci)' : 'Encrypted Note (Vault Locked)'}
+              </p>
+              <p className="text-[11px] leading-relaxed opacity-90">
+                {isId
+                  ? 'Catatan ini dienkripsi (E2EE) dan brankas saat ini terkunci. Harap buka brankas di Pengaturan terlebih dahulu untuk mengekspor dokumen lengkap.'
+                  : 'This note is end-to-end encrypted and your vault is currently locked. Please unlock the vault in Settings before exporting.'}
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Error Notification Banner if export failed */}
         {errorMessage && (
           <div className="mx-4 mt-3 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs flex items-center justify-between gap-2 animate-in fade-in duration-150">
@@ -204,10 +226,12 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
               <button
                 key={opt.id}
                 type="button"
-                disabled={!!loadingFormat}
+                disabled={!!loadingFormat || isLocked}
                 onClick={opt.action}
                 className={`w-full p-3.5 rounded-xl border text-left flex items-start gap-3.5 transition group ${
-                  isLight
+                  isLocked
+                    ? 'opacity-50 cursor-not-allowed bg-slate-800/30 border-slate-700/40'
+                    : isLight
                     ? 'bg-white hover:bg-slate-50 border-slate-300 hover:border-blue-600 hover:shadow-xs'
                     : 'bg-slate-800/60 hover:bg-slate-800 border-slate-700/80 hover:border-slate-500'
                 }`}
@@ -236,11 +260,17 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
 
                 <div className="shrink-0 self-center">
                   <span className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition ${
-                    isLight
+                    isLocked
+                      ? 'border-slate-700 bg-slate-800/50 text-slate-500 cursor-not-allowed'
+                      : isLight
                       ? 'border-slate-300 bg-slate-100 group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-600 text-slate-800'
                       : 'border-slate-700 bg-slate-800 group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-600 text-slate-300'
                   }`}>
-                    {isLoading ? (isId ? 'Memproses...' : 'Processing...') : (isId ? 'Unduh' : 'Download')}
+                    {isLoading
+                      ? (isId ? 'Memproses...' : 'Processing...')
+                      : isLocked
+                      ? (isId ? 'Terkunci' : 'Locked')
+                      : (isId ? 'Unduh' : 'Download')}
                   </span>
                 </div>
               </button>

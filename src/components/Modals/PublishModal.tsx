@@ -21,19 +21,20 @@ import {
   Lock,
   ShieldCheck,
   KeyRound,
+  EyeOff,
 } from 'lucide-react';
-import type { Note, GASConfig, AppLanguage, KanbanBoardData } from '../../types';
-import { publishNoteToGAS, unpublishNoteFromGAS } from '../../services/gas';
-import { encodePublishCipher } from '../../services/publishCipher';
+import type { Note, GASConfig, SyncConfig, AppLanguage, KanbanBoardData } from '../../types';
+import { publishNoteToGAS, unpublishNoteFromGAS, resolvePublishToken } from '../../services/gas';
+import { encodePublishLink as encodePublishCipher } from '../../services/publishLinkCodec';
 import { encryptWithPassword } from '../../services/crypto';
-import { markdownToHtml, wrapTablesWithScrollContainer } from '../../utils/markdown';
+import { markdownToHtml, wrapTablesWithScrollContainer, sanitizeHtml } from '../../utils/markdown';
 import { getNoteDirection } from '../../utils/rtl';
 import { calculateKanbanStats, markdownToKanbanData, kanbanDataToHtml } from '../../utils/kanbanSerializer';
-import DOMPurify from 'dompurify';
 
 interface PublishModalProps {
   note: Note;
   gasConfig: GASConfig;
+  syncConfig?: SyncConfig;
   onUpdateNote: (updated: Partial<Note>) => void;
   onUpdateGASConfig: (config: Partial<GASConfig>) => void;
   onOpenGASHelp: () => void;
@@ -45,6 +46,7 @@ interface PublishModalProps {
 export const PublishModal: React.FC<PublishModalProps> = ({
   note,
   gasConfig,
+  syncConfig,
   onUpdateNote,
   onUpdateGASConfig,
   onOpenGASHelp,
@@ -52,7 +54,12 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   language = 'id',
   theme = 'qalam-dark',
 }) => {
-  const [gasUrl, setGasUrl] = useState(gasConfig.web_app_url || '');
+  const initialGasUrl = gasConfig.web_app_url || '';
+  const [gasUrl, setGasUrl] = useState(initialGasUrl);
+  const [publishToken, setPublishToken] = useState(() =>
+    resolvePublishToken(gasConfig, initialGasUrl, syncConfig)
+  );
+  const [showPublishToken, setShowPublishToken] = useState(false);
   const [authorName, setAuthorName] = useState(
     note.published_info?.author_name || gasConfig.author_name || (language === 'id' ? 'Anonim' : 'Anonymous')
   );
@@ -72,6 +79,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<'details' | 'preview'>('details');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusIsError, setStatusIsError] = useState(false);
 
   const isId = language === 'id';
   const isLight =
@@ -115,6 +123,20 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   const handlePublish = async () => {
     setPasswordError(null);
     setStatusMessage(null);
+    setStatusIsError(false);
+
+    const cleanGasUrl = gasUrl.trim();
+    const cleanToken = publishToken.trim();
+
+    if (cleanGasUrl !== '' && !cleanToken) {
+      setStatusIsError(true);
+      setStatusMessage(
+        isId
+          ? 'Peringatan: Token Publikasi belum diisi! Isi Token Publikasi di bawah atau di Pengaturan agar backend tidak menolak permintaan (401 Unauthorized).'
+          : 'Warning: Publishing Token is empty! Please enter your Publishing Token below or in Settings so the backend does not reject the request (401 Unauthorized).'
+      );
+      return;
+    }
 
     if (enablePassword && !password && !note.published_info?.is_encrypted) {
       setPasswordError(isId ? 'Silakan masukkan kata sandi pembuka.' : 'Please enter an access password.');
@@ -132,10 +154,16 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     setIsPublishing(true);
 
     try {
-      // Save configured GAS URL & auto-update preference to settings
+      // Save configured GAS URL, publish token & auto-update preference to local settings
+      const isCf = cleanGasUrl.includes('workers.dev');
+      const isGas = cleanGasUrl.includes('script.google.com') || cleanGasUrl.includes('script.googleusercontent.com');
       const updatedGAS: Partial<typeof gasConfig> = {
-        web_app_url: gasUrl,
+        web_app_url: cleanGasUrl,
+        publish_token: cleanToken,
         auto_update_on_edit: autoUpdateOnEdit,
+        ...(isGas ? { gas_token: cleanToken } : {}),
+        ...(isCf ? { cloudflare_token: cleanToken } : {}),
+        ...(!isGas && !isCf && cleanGasUrl ? { custom_token: cleanToken } : {}),
       };
       if (saveAsDefaultAuthor) {
         updatedGAS.author_name = authorName.trim();
@@ -154,11 +182,12 @@ export const PublishModal: React.FC<PublishModalProps> = ({
         encResult = await encryptWithPassword(plainJson, password);
       }
 
-      const result = await publishNoteToGAS(note, gasUrl, authorName.trim(), {
+      const result = await publishNoteToGAS(note, cleanGasUrl, authorName.trim(), {
         disableCopy,
         isEncrypted: enablePassword,
         salt: encResult?.salt,
         encryptedData: encResult,
+        token: cleanToken,
       });
 
       if (result.success) {
@@ -167,7 +196,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
             is_published: true,
             published_at: result.published_at,
             public_url: result.public_url,
-            gas_url: gasUrl,
+            gas_url: cleanGasUrl,
             author_name: authorName.trim(),
             disable_copy: disableCopy,
             is_encrypted: enablePassword,
@@ -176,12 +205,15 @@ export const PublishModal: React.FC<PublishModalProps> = ({
           },
           updated_time: Date.now(),
         });
+        setStatusIsError(false);
         setStatusMessage(result.message || (isId ? 'Catatan berhasil dipublikasikan!' : 'Note published successfully!'));
       } else {
+        setStatusIsError(true);
         setStatusMessage(result.message || (isId ? 'Gagal mempublikasikan catatan.' : 'Could not publish note.'));
       }
     } catch (err: any) {
       console.error('Error publishing note:', err);
+      setStatusIsError(true);
       setStatusMessage(err?.message || (isId ? 'Terjadi kesalahan saat mempublikasikan catatan.' : 'An error occurred while publishing note.'));
     } finally {
       setIsPublishing(false);
@@ -189,21 +221,46 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   };
 
   const executeUnpublish = async () => {
+    const cleanGasUrl = gasUrl.trim();
+    const cleanToken = publishToken.trim();
+    if (cleanGasUrl !== '' && !cleanToken) {
+      setShowUnpublishConfirm(false);
+      setStatusIsError(true);
+      setStatusMessage(
+        isId
+          ? 'Peringatan: Token Publikasi belum diisi. Isi Token Publikasi agar backend dapat mencabut catatan ini.'
+          : 'Warning: Publishing Token is required to unpublish this note from the backend.'
+      );
+      return;
+    }
+
     setShowUnpublishConfirm(false);
     setIsUnpublishing(true);
-    await unpublishNoteFromGAS(note.id, gasUrl);
+    const ok = await unpublishNoteFromGAS(note.id, cleanGasUrl, cleanToken);
+
+    if (!ok) {
+      setIsUnpublishing(false);
+      setStatusIsError(true);
+      setStatusMessage(
+        isId
+          ? 'Gagal mencabut publikasi di backend (401 Unauthorized / koneksi gagal). Periksa Token Publikasi Anda.'
+          : 'Failed to unpublish from backend (401 Unauthorized / network error). Check your Publishing Token.'
+      );
+      return;
+    }
 
     onUpdateNote({
       published_info: {
         is_published: false,
         published_at: 0,
         public_url: '',
-        gas_url: gasUrl,
+        gas_url: cleanGasUrl,
       },
       updated_time: Date.now(),
     });
 
     setIsUnpublishing(false);
+    setStatusIsError(false);
     setStatusMessage(isId ? 'Publikasi catatan telah dicabut.' : 'Note unpublished.');
   };
 
@@ -487,7 +544,14 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                         <input
                           type="url"
                           value={gasUrl}
-                          onChange={(e) => setGasUrl(e.target.value)}
+                          onChange={(e) => {
+                            const nextUrl = e.target.value;
+                            setGasUrl(nextUrl);
+                            if (!publishToken.trim()) {
+                              const resolved = resolvePublishToken(gasConfig, nextUrl, syncConfig);
+                              if (resolved) setPublishToken(resolved);
+                            }
+                          }}
                           placeholder={
                             isId
                               ? 'URL Google Apps Script, Cloudflare Worker, atau Server (Kosongkan untuk pratinjau)'
@@ -508,6 +572,71 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     );
                   })()}
                 </div>
+
+                {/* Token Publikasi (Disimpan lokal, tidak pernah masuk tautan publik) */}
+                {gasUrl.trim() !== '' && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
+                      <label className={`font-semibold text-xs sm:text-sm flex items-center gap-1.5 ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
+                        <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <span>{isId ? 'Token Publikasi (Rahasia Tulis/Hapus):' : 'Publishing Token (Write/Delete Secret):'}</span>
+                      </label>
+                      <span className={`text-[10px] font-mono ${publishToken.trim() ? 'text-emerald-500' : 'text-amber-500 font-semibold'}`}>
+                        {gasUrl.includes('script.google.com') ? 'PUBLISH_TOKEN' : 'SYNC_TOKEN'}
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type={showPublishToken ? 'text' : 'password'}
+                        value={publishToken}
+                        onChange={(e) => {
+                          setPublishToken(e.target.value);
+                          if (statusIsError) setStatusMessage(null);
+                        }}
+                        placeholder={isId ? 'Masukkan token acak (min 32 karakter)...' : 'Enter secret token (min 32 chars)...'}
+                        className={`w-full text-xs sm:text-sm pl-3 pr-9 py-2 rounded-lg border font-mono outline-none transition ${
+                          !publishToken.trim()
+                            ? isLight
+                              ? 'bg-amber-50/70 text-slate-900 border-amber-400 focus:border-amber-500'
+                              : 'bg-amber-950/20 text-slate-100 border-amber-600/70 focus:border-amber-500'
+                            : isLight
+                            ? 'bg-white text-slate-900 border-slate-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-500'
+                            : 'bg-slate-900 text-slate-200 border-slate-700 focus:border-blue-500'
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPublishToken((v) => !v)}
+                        aria-label={showPublishToken ? 'Hide token' : 'Show token'}
+                        className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded ${
+                          isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {showPublishToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                    {!publishToken.trim() ? (
+                      <div className={`mt-2 p-2.5 rounded-lg border text-[11px] flex items-start gap-2 ${
+                        isLight
+                          ? 'bg-amber-50 border-amber-300 text-amber-900'
+                          : 'bg-amber-950/40 border-amber-700/60 text-amber-300'
+                      }`}>
+                        <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" />
+                        <span>
+                          {isId
+                            ? 'Peringatan: Token Publikasi belum diisi. Silakan isi token di atas (atau di Pengaturan) sebelum menerbitkan agar tidak ditolak backend (401 Unauthorized). Token tidak dimasukkan ke link publik.'
+                            : 'Warning: Publishing Token is empty. Please fill in the token above (or in Settings) before publishing to avoid 401 Unauthorized rejection. The token is never embedded in public links.'}
+                        </span>
+                      </div>
+                    ) : (
+                      <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                        {isId
+                          ? 'Disimpan hanya di pengaturan lokal dan tidak pernah dimasukkan ke link publik (?k=...).'
+                          : 'Stored locally only and never included in public links (?k=...).'}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label className={`block font-semibold text-xs sm:text-sm mb-1.5 ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
@@ -738,12 +867,20 @@ export const PublishModal: React.FC<PublishModalProps> = ({
               {statusMessage && (
                 <div
                   className={`p-3 rounded-xl border text-xs sm:text-sm flex items-center gap-2.5 transition-colors ${
-                    isLight
+                    statusIsError
+                      ? isLight
+                        ? 'bg-rose-50 border-rose-300 text-rose-900'
+                        : 'bg-rose-950/40 text-rose-300 border-rose-800/70'
+                      : isLight
                       ? 'bg-blue-50 border-blue-200 text-blue-900'
                       : 'bg-slate-900 text-blue-300 border-blue-900'
                   }`}
                 >
-                  <AlertCircle className="w-4 h-4 shrink-0 text-blue-500" />
+                  {statusIsError ? (
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 text-blue-500" />
+                  )}
                   <span>{statusMessage}</span>
                 </div>
               )}
@@ -843,7 +980,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                 {isKanban && kanbanData ? (
                   <div
                     dangerouslySetInnerHTML={{
-                      __html: kanbanDataToHtml(kanbanData, note.title),
+                      __html: sanitizeHtml(kanbanDataToHtml(kanbanData, note.title)),
                     }}
                   />
                 ) : (
@@ -854,21 +991,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     dangerouslySetInnerHTML={{
                       __html: wrapTablesWithScrollContainer(
                         (note.body_html && note.body_html.trim())
-                          ? DOMPurify.sanitize(note.body_html, {
-                              ADD_TAGS: [
-                                'div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-                                'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
-                                'blockquote', 'pre', 'code', 'hr', 'a', 'img', 'br',
-                                'details', 'summary', 'kbd', 'input', 'sup', 'sub', 'mark', 'del', 'ins',
-                                'audio', 'source', 'figure', 'figcaption', 'iframe', 'b', 'strong', 'i', 'em', 'u', 's'
-                              ],
-                              ADD_ATTR: [
-                                'target', 'disabled', 'checked', 'type', 'dir', 'style', 'class', 'id',
-                                'href', 'src', 'alt', 'controls', 'data-wikilink', 'title', 'width', 'height',
-                                'allow', 'allowfullscreen', 'align', 'valign'
-                              ],
-                              ADD_DATA_URI_TAGS: ['img', 'audio', 'source', 'video'],
-                            })
+                          ? sanitizeHtml(note.body_html)
                           : markdownToHtml(note.body, {
                               theme: 'light',
                               direction: noteDirection,

@@ -93,11 +93,11 @@ export const CLOUDFLARE_WORKER_SCRIPT_TEMPLATE = `/**
  * 3. Di halaman Worker Anda > Settings > Variables > KV Namespace Bindings:
  *    - Variable name: QALAM_KV
  *    - KV Namespace: Pilih "QALAM_KV" yang tadi dibuat.
- * 4. (Opsional Keamanan): Tambahkan Secret Variable "SYNC_TOKEN" jika ingin membatasi akses sync.
+ * 4. (WAJIB Keamanan): Tambahkan Secret Variable "SYNC_TOKEN" (string acak min 32 karakter) di Settings > Variables & Secrets.
  * 5. Buka tab "Code" pada Worker, hapus kode bawaan, lalu tempel SELURUH skrip ini.
  * 6. Klik tombol "Deploy".
  * 7. Salin URL Worker Anda (contoh: https://qalam-publish.username.workers.dev).
- * 8. Tempelkan URL tersebut ke Pengaturan Publikasi atau Sinkronisasi Qalam Note!
+ * 8. Tempelkan URL & SYNC_TOKEN tersebut ke Pengaturan Publikasi atau Sinkronisasi Qalam Note!
  * ====================================================================
  */
 
@@ -124,9 +124,22 @@ export default {
     const jsonRes = (data, status = 200) =>
       new Response(JSON.stringify(data), { status, headers: corsHeaders });
 
+    const constantTimeEqual = (a, b) => {
+      if (typeof a !== "string" || typeof b !== "string") return false;
+      const enc = new TextEncoder();
+      const bufA = enc.encode(a);
+      const bufB = enc.encode(b);
+      if (bufA.length !== bufB.length) return false;
+      let diff = 0;
+      for (let i = 0; i < bufA.length; i++) {
+        diff |= bufA[i] ^ bufB[i];
+      }
+      return diff === 0;
+    };
+
     try {
       // ----------------------------------------------------
-      // GET REQUESTS: Baca Catatan, Wiki, atau Cek Status
+      // GET REQUESTS: Baca Catatan, Wiki, atau Cek Status (Terbuka Tanpa Token)
       // ----------------------------------------------------
       if (request.method === "GET") {
         const noteId = url.searchParams.get("id");
@@ -153,13 +166,13 @@ export default {
         return jsonRes({
           status: "active",
           service: "Qalam Note Cloudflare Publishing & Sync Service",
-          version: "1.4.0",
+          version: "1.8.1",
           timestamp: Date.now(),
         });
       }
 
       // ----------------------------------------------------
-      // POST REQUESTS: Publikasi, Cabut, & Sinkronisasi Vault
+      // POST REQUESTS: Publikasi, Cabut, & Sinkronisasi Vault (Wajib Auth)
       // ----------------------------------------------------
       if (request.method === "POST") {
         let payload;
@@ -172,14 +185,28 @@ export default {
 
         const action = payload.action || "publish";
 
-        // Verifikasi Token Akses (jika SYNC_TOKEN dikonfigurasi di Worker Settings)
+        // Verifikasi Token Akses Fail-Closed (Token hanya dari header Authorization: Bearer atau x-sync-token)
         const expectedToken = (env.SYNC_TOKEN || "").trim();
         const verifyAuth = () => {
-          if (!expectedToken) return true;
-          const authH = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+          if (!expectedToken) return false;
+          const rawAuth = request.headers.get("Authorization") || "";
+          const bearerMatch = rawAuth.match(/^Bearer\\s+(.+)$/i);
+          const authH = bearerMatch ? bearerMatch[1].trim() : "";
           const xToken = (request.headers.get("x-sync-token") || "").trim();
-          const bodyToken = (payload.token || "").trim();
-          return authH === expectedToken || xToken === expectedToken || bodyToken === expectedToken;
+          return (
+            (Boolean(authH) && constantTimeEqual(authH, expectedToken)) ||
+            (Boolean(xToken) && constantTimeEqual(xToken, expectedToken))
+          );
+        };
+
+        const authErrorResponse = (customMsg) => {
+          if (!expectedToken) {
+            return jsonRes({
+              success: false,
+              message: "SYNC_TOKEN belum diatur. Buka Cloudflare Dashboard > Workers > Settings > Variables & Secrets, lalu tambahkan Secret Variable bernama SYNC_TOKEN (minimal 32 karakter acak).",
+            }, 401);
+          }
+          return jsonRes({ success: false, message: customMsg || "Unauthorized" }, 401);
         };
 
         // ==================================================
@@ -187,7 +214,7 @@ export default {
         // ==================================================
         if (action === "sync_test") {
           if (!verifyAuth()) {
-            return jsonRes({ success: false, message: "Token sinkronisasi tidak cocok / tidak valid" }, 401);
+            return authErrorResponse("Token sinkronisasi tidak cocok / tidak valid");
           }
           const list = await env.QALAM_KV.list({ prefix: "sync:" });
           return jsonRes({
@@ -198,7 +225,7 @@ export default {
         }
 
         if (action === "sync_list") {
-          if (!verifyAuth()) return jsonRes({ success: false, message: "Unauthorized" }, 401);
+          if (!verifyAuth()) return authErrorResponse("Unauthorized");
           let allKeys = [];
           let cursor = undefined;
           let hasMore = true;
@@ -217,8 +244,16 @@ export default {
           return jsonRes({ success: true, files });
         }
 
+        if (action === "sync_get" || action === "sync_put" || action === "sync_del" || action === "sync_delete") {
+          const fn = (payload.filename || "").trim();
+          if (!fn || fn === "." || fn === ".." || !/^[a-zA-Z0-9._-]+$/.test(fn)) {
+            return jsonRes({ success: false, message: "Nama berkas sinkronisasi tidak valid" }, 400);
+          }
+          payload.filename = fn;
+        }
+
         if (action === "sync_get") {
-          if (!verifyAuth()) return jsonRes({ success: false, message: "Unauthorized" }, 401);
+          if (!verifyAuth()) return authErrorResponse("Unauthorized");
           const raw = await env.QALAM_KV.get("sync:" + payload.filename);
           if (raw === null) {
             return jsonRes({ success: false, message: "Berkas tidak ditemukan" }, 404);
@@ -227,13 +262,13 @@ export default {
         }
 
         if (action === "sync_put") {
-          if (!verifyAuth()) return jsonRes({ success: false, message: "Unauthorized" }, 401);
+          if (!verifyAuth()) return authErrorResponse("Unauthorized");
           await env.QALAM_KV.put("sync:" + payload.filename, payload.content || "");
           return jsonRes({ success: true, message: "Berkas berhasil disimpan ke edge KV" });
         }
 
         if (action === "sync_del" || action === "sync_delete") {
-          if (!verifyAuth()) return jsonRes({ success: false, message: "Unauthorized" }, 401);
+          if (!verifyAuth()) return authErrorResponse("Unauthorized");
           await env.QALAM_KV.delete("sync:" + payload.filename);
           return jsonRes({ success: true, message: "Berkas berhasil dihapus dari edge KV" });
         }
@@ -244,6 +279,11 @@ export default {
 
         // A. PUBLIKASI CATATAN TUNGGAL / KANBAN
         if (action === "publish") {
+          if (!verifyAuth()) return authErrorResponse("Unauthorized");
+          const noteId = (payload.id || "").trim();
+          if (!noteId || !/^[a-zA-Z0-9._-]+$/.test(noteId)) {
+            return jsonRes({ success: false, message: "ID catatan tidak valid" }, 400);
+          }
           const noteData = {
             id: payload.id,
             slug: payload.slug,
@@ -256,6 +296,10 @@ export default {
             todo_completed: Number(payload.todo_completed || 0),
             is_kanban: Boolean(payload.is_kanban),
             kanban_data: payload.kanban_data,
+            disable_copy: Boolean(payload.disable_copy),
+            is_encrypted: Boolean(payload.is_encrypted),
+            salt: payload.salt || "",
+            encrypted_data: payload.encrypted_data,
             created_time: payload.created_time || Date.now(),
             updated_time: payload.updated_time || Date.now(),
             published_at: Date.now(),
@@ -270,7 +314,12 @@ export default {
 
         // B. CABUT PUBLIKASI CATATAN TUNGGAL
         if (action === "unpublish") {
-          await env.QALAM_KV.delete("note:" + payload.id);
+          if (!verifyAuth()) return authErrorResponse("Unauthorized");
+          const noteId = (payload.id || "").trim();
+          if (!noteId || !/^[a-zA-Z0-9._-]+$/.test(noteId)) {
+            return jsonRes({ success: false, message: "ID catatan tidak valid" }, 400);
+          }
+          await env.QALAM_KV.delete("note:" + noteId);
           return jsonRes({
             success: true,
             message: "Catatan berhasil dicabut dari Cloudflare KV.",
@@ -279,11 +328,15 @@ export default {
 
         // C. PUBLIKASI BUNDLE WIKI FOLDER
         if (action === "publish_wiki") {
+          if (!verifyAuth()) return authErrorResponse("Unauthorized");
           const bundleObj = typeof payload.bundle === "string"
             ? JSON.parse(payload.bundle)
             : payload.bundle;
 
-          const targetId = payload.folder_id || payload.id;
+          const targetId = (payload.folder_id || payload.id || "").trim();
+          if (!targetId || !/^[a-zA-Z0-9._-]+$/.test(targetId)) {
+            return jsonRes({ success: false, message: "ID folder/wiki tidak valid" }, 400);
+          }
           await env.QALAM_KV.put("wiki:" + targetId, JSON.stringify(bundleObj));
           return jsonRes({
             success: true,
@@ -294,7 +347,11 @@ export default {
 
         // D. CABUT PUBLIKASI WIKI FOLDER
         if (action === "unpublish_wiki" || action === "delete_wiki") {
-          const targetId = payload.folder_id || payload.id;
+          if (!verifyAuth()) return authErrorResponse("Unauthorized");
+          const targetId = (payload.folder_id || payload.id || "").trim();
+          if (!targetId || !/^[a-zA-Z0-9._-]+$/.test(targetId)) {
+            return jsonRes({ success: false, message: "ID folder/wiki tidak valid" }, 400);
+          }
           await env.QALAM_KV.delete("wiki:" + targetId);
           return jsonRes({
             success: true,
@@ -302,6 +359,7 @@ export default {
           });
         }
 
+        if (!verifyAuth()) return authErrorResponse("Unauthorized");
         return jsonRes({ success: false, message: "Aksi tidak dikenali" }, 400);
       }
 
@@ -327,7 +385,8 @@ export const CUSTOM_SERVERLESS_SCRIPT_TEMPLATE = `/**
  * 2. Buka terminal di folder tersebut dan jalankan:
  *      npm init -y
  *      npm install express cors
- * 3. (Opsional): Tentukan token rahasia dengan export SYNC_TOKEN="rahasia-anda"
+ * 3. (WAJIB Keamanan): Tentukan token rahasia (min 32 karakter) dengan:
+ *      export SYNC_TOKEN="string-acak-minimal-32-karakter"
  * 4. Jalankan server:
  *      node server.js
  * 5. Pasang reverse-proxy HTTPS (Nginx, Caddy, atau Cloudflare Tunnel).
@@ -352,22 +411,53 @@ if (!fs.existsSync(SYNC_DIR)) fs.mkdirSync(SYNC_DIR, { recursive: true });
 
 const EXPECTED_TOKEN = (process.env.SYNC_TOKEN || '').trim();
 
-function verifyAuth(req, body) {
-  if (!EXPECTED_TOKEN) return true;
-  const authH = (req.headers['authorization'] || '').replace(/^Bearer\\s+/i, '').trim();
-  const xToken = (req.headers['x-sync-token'] || '').trim();
-  const bodyToken = ((body && body.token) || '').trim();
-  return authH === EXPECTED_TOKEN || xToken === EXPECTED_TOKEN || bodyToken === EXPECTED_TOKEN;
+function constantTimeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < bufA.length; i++) {
+    diff |= bufA[i] ^ bufB[i];
+  }
+  return diff === 0;
 }
 
-// GET: Baca catatan atau wiki untuk tampilan publik
+function verifyAuth(req) {
+  if (!EXPECTED_TOKEN) return false;
+  const rawAuth = req.headers['authorization'] || '';
+  const bearerMatch = rawAuth.match(/^Bearer\\s+(.+)$/i);
+  const authH = bearerMatch ? bearerMatch[1].trim() : '';
+  const xToken = (req.headers['x-sync-token'] || '').trim();
+  return (
+    (Boolean(authH) && constantTimeEqual(authH, EXPECTED_TOKEN)) ||
+    (Boolean(xToken) && constantTimeEqual(xToken, EXPECTED_TOKEN))
+  );
+}
+
+function sendAuthError(res, customMsg) {
+  if (!EXPECTED_TOKEN) {
+    return res.status(401).json({
+      success: false,
+      message: 'SYNC_TOKEN belum diatur di environment server (export SYNC_TOKEN="...").',
+    });
+  }
+  return res.status(401).json({ success: false, message: customMsg || 'Unauthorized' });
+}
+
+function sanitizeId(rawId) {
+  return String(rawId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+// GET: Baca catatan atau wiki untuk tampilan publik (Terbuka Tanpa Token)
 app.get('/', (req, res) => {
   const { id, w } = req.query;
 
   // Baca Catatan
   if (id) {
-    const file = path.join(DATA_DIR, \\\`note_\\\${id}.json\\\`);
-    if (!fs.existsSync(file)) {
+    const safeId = sanitizeId(id);
+    const file = path.join(DATA_DIR, \\\`note_\\\${safeId}.json\\\`);
+    if (!safeId || !fs.existsSync(file)) {
       return res.status(404).json({ success: false, message: 'Catatan tidak ditemukan' });
     }
     const note = JSON.parse(fs.readFileSync(file, 'utf-8'));
@@ -376,31 +466,33 @@ app.get('/', (req, res) => {
 
   // Baca Wiki
   if (w) {
-    const file = path.join(DATA_DIR, \\\`wiki_\\\${w}.json\\\`);
-    if (!fs.existsSync(file)) {
+    const safeW = sanitizeId(w);
+    const file = path.join(DATA_DIR, \\\`wiki_\\\${safeW}.json\\\`);
+    if (!safeW || !fs.existsSync(file)) {
       return res.status(404).json({ success: false, message: 'Wiki tidak ditemukan' });
     }
     const wiki = JSON.parse(fs.readFileSync(file, 'utf-8'));
     return res.json({ success: true, wiki });
   }
 
-  return res.json({ status: 'ok', service: 'Qalam Custom Server', version: '1.4.0' });
+  return res.json({ status: 'ok', service: 'Qalam Custom Server', version: '1.8.1' });
 });
 
-// POST: Publikasi & Cabut Catatan / Wiki / Sinkronisasi Vault
+// POST: Publikasi & Cabut Catatan / Wiki / Sinkronisasi Vault (Wajib Auth)
 app.post('/', (req, res) => {
   let body = req.body;
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch (e) {}
   }
+  body = body || {};
   const action = body.action || 'publish';
 
   // ==================================================
   // 1. SINKRONISASI VAULT (SYNC)
   // ==================================================
   if (action === 'sync_test') {
-    if (!verifyAuth(req, body)) {
-      return res.status(401).json({ success: false, message: 'Token sinkronisasi tidak valid' });
+    if (!verifyAuth(req)) {
+      return sendAuthError(res, 'Token sinkronisasi tidak valid');
     }
     const count = fs.readdirSync(SYNC_DIR).filter((f) => f.endsWith('.md')).length;
     return res.json({
@@ -411,18 +503,28 @@ app.post('/', (req, res) => {
   }
 
   if (action === 'sync_list') {
-    if (!verifyAuth(req, body)) return res.status(401).json({ success: false, message: 'Unauthorized' });
+    if (!verifyAuth(req)) return sendAuthError(res);
     const files = fs.readdirSync(SYNC_DIR)
       .filter((f) => f.endsWith('.md'))
       .map((name) => ({ name }));
     return res.json({ success: true, files });
   }
 
+  function getSafeSyncFile(filename) {
+    const raw = (filename || '').trim();
+    if (!raw || raw === '.' || raw === '..' || !/^[a-zA-Z0-9._-]+$/.test(raw)) return null;
+    const safeBase = path.basename(raw);
+    if (!safeBase || safeBase === '.' || safeBase === '..') return null;
+    const resolved = path.resolve(SYNC_DIR, safeBase);
+    const syncDirResolved = path.resolve(SYNC_DIR);
+    if (!resolved.startsWith(syncDirResolved + path.sep)) return null;
+    return resolved;
+  }
+
   if (action === 'sync_get') {
-    if (!verifyAuth(req, body)) return res.status(401).json({ success: false, message: 'Unauthorized' });
-    const safeFilename = path.basename(body.filename || '');
-    const targetFile = path.join(SYNC_DIR, safeFilename);
-    if (!fs.existsSync(targetFile)) {
+    if (!verifyAuth(req)) return sendAuthError(res);
+    const targetFile = getSafeSyncFile(body.filename);
+    if (!targetFile || !fs.existsSync(targetFile)) {
       return res.status(404).json({ success: false, message: 'Berkas tidak ditemukan' });
     }
     const content = fs.readFileSync(targetFile, 'utf-8');
@@ -430,18 +532,17 @@ app.post('/', (req, res) => {
   }
 
   if (action === 'sync_put') {
-    if (!verifyAuth(req, body)) return res.status(401).json({ success: false, message: 'Unauthorized' });
-    const safeFilename = path.basename(body.filename || '');
-    const targetFile = path.join(SYNC_DIR, safeFilename);
+    if (!verifyAuth(req)) return sendAuthError(res);
+    const targetFile = getSafeSyncFile(body.filename);
+    if (!targetFile) return res.status(400).json({ success: false, message: 'Filename tidak valid' });
     fs.writeFileSync(targetFile, body.content || '', 'utf-8');
     return res.json({ success: true, message: 'Berkas berhasil disimpan di server mandiri' });
   }
 
   if (action === 'sync_del' || action === 'sync_delete') {
-    if (!verifyAuth(req, body)) return res.status(401).json({ success: false, message: 'Unauthorized' });
-    const safeFilename = path.basename(body.filename || '');
-    const targetFile = path.join(SYNC_DIR, safeFilename);
-    if (fs.existsSync(targetFile)) fs.unlinkSync(targetFile);
+    if (!verifyAuth(req)) return sendAuthError(res);
+    const targetFile = getSafeSyncFile(body.filename);
+    if (targetFile && fs.existsSync(targetFile)) fs.unlinkSync(targetFile);
     return res.json({ success: true, message: 'Berkas berhasil dihapus' });
   }
 
@@ -451,20 +552,47 @@ app.post('/', (req, res) => {
 
   // 1. Publikasi Catatan
   if (action === 'publish') {
-    fs.writeFileSync(path.join(DATA_DIR, \\\`note_\\\${body.id}.json\\\`), JSON.stringify(body, null, 2));
+    if (!verifyAuth(req)) return sendAuthError(res);
+    const safeId = sanitizeId(body.id);
+    if (!safeId) return res.status(400).json({ success: false, message: 'ID catatan tidak valid' });
+    const noteData = {
+      id: body.id,
+      slug: body.slug,
+      title: body.title,
+      content: body.content,
+      html: body.html,
+      author: body.author || 'Anonymous',
+      tags: body.tags || [],
+      is_todo: Boolean(body.is_todo),
+      todo_completed: Number(body.todo_completed || 0),
+      is_kanban: Boolean(body.is_kanban),
+      kanban_data: body.kanban_data,
+      disable_copy: Boolean(body.disable_copy),
+      is_encrypted: Boolean(body.is_encrypted),
+      salt: body.salt || '',
+      encrypted_data: body.encrypted_data,
+      created_time: body.created_time || Date.now(),
+      updated_time: body.updated_time || Date.now(),
+      published_at: Date.now(),
+    };
+    fs.writeFileSync(path.join(DATA_DIR, \\\`note_\\\${safeId}.json\\\`), JSON.stringify(noteData, null, 2));
     return res.json({ success: true, message: 'Catatan berhasil dipublikasikan di server mandiri!' });
   }
 
   // 2. Cabut Publikasi Catatan
   if (action === 'unpublish') {
-    const p = path.join(DATA_DIR, \\\`note_\\\${body.id}.json\\\`);
-    if (fs.existsSync(p)) fs.unlinkSync(p);
+    if (!verifyAuth(req)) return sendAuthError(res);
+    const safeId = sanitizeId(body.id);
+    const p = path.join(DATA_DIR, \\\`note_\\\${safeId}.json\\\`);
+    if (safeId && fs.existsSync(p)) fs.unlinkSync(p);
     return res.json({ success: true, message: 'Catatan berhasil dicabut.' });
   }
 
   // 3. Publikasi Wiki
   if (action === 'publish_wiki') {
-    const targetId = body.folder_id || body.id;
+    if (!verifyAuth(req)) return sendAuthError(res);
+    const targetId = sanitizeId(body.folder_id || body.id);
+    if (!targetId) return res.status(400).json({ success: false, message: 'ID wiki tidak valid' });
     const bundle = typeof body.bundle === 'string' ? JSON.parse(body.bundle) : body.bundle;
     fs.writeFileSync(path.join(DATA_DIR, \\\`wiki_\\\${targetId}.json\\\`), JSON.stringify(bundle, null, 2));
     return res.json({ success: true, message: 'Wiki berhasil dipublikasikan di server mandiri!' });
@@ -472,12 +600,14 @@ app.post('/', (req, res) => {
 
   // 4. Cabut Publikasi Wiki
   if (action === 'unpublish_wiki' || action === 'delete_wiki') {
-    const targetId = body.folder_id || body.id;
+    if (!verifyAuth(req)) return sendAuthError(res);
+    const targetId = sanitizeId(body.folder_id || body.id);
     const p = path.join(DATA_DIR, \\\`wiki_\\\${targetId}.json\\\`);
-    if (fs.existsSync(p)) fs.unlinkSync(p);
+    if (targetId && fs.existsSync(p)) fs.unlinkSync(p);
     return res.json({ success: true, message: 'Wiki berhasil dicabut.' });
   }
 
+  if (!verifyAuth(req)) return sendAuthError(res);
   return res.status(400).json({ success: false, message: 'Aksi tidak dikenali' });
 });
 

@@ -9,7 +9,7 @@
 
 import JSZip from 'jszip';
 import type { Note, Folder, Tag, Attachment } from '../types';
-import { db } from '../db';
+import { db, stripEncryptedNotePlaintext, cleanNoteForDb } from '../db';
 import { saveAttachment, getAttachmentBlob } from './attachments';
 import { APP_VERSION } from '../constants/version';
 
@@ -32,15 +32,23 @@ function formatYamlTags(tags: string[] = []): string {
 }
 
 /**
- * Generates an Obsidian-compatible Markdown document with YAML frontmatter
+ * Generates an Obsidian-compatible Markdown document with YAML frontmatter.
+ * Encrypted notes NEVER emit plaintext title, tags, or body.
  */
 export function generateObsidianMarkdown(note: Note, folderPath: string = ''): string {
+  const isEncryptedWithPayload = Boolean(note.is_encrypted && note.encrypted_data?.ciphertext);
+  const safeTitle = isEncryptedWithPayload
+    ? '[Catatan Terenkripsi E2EE]'
+    : (note.title || 'Untitled');
+  const safeTags = isEncryptedWithPayload ? [] : note.tags;
+
   const frontmatter = [
     '---',
-    `title: "${(note.title || 'Untitled').replace(/"/g, '\\"')}"`,
+    isEncryptedWithPayload ? `id: "${note.id.replace(/"/g, '\\"')}"` : null,
+    `title: "${safeTitle.replace(/"/g, '\\"')}"`,
     `created: ${new Date(note.created_time).toISOString()}`,
     `updated: ${new Date(note.updated_time).toISOString()}`,
-    `tags:${formatYamlTags(note.tags)}`,
+    `tags:${formatYamlTags(safeTags)}`,
     `is_todo: ${!!note.is_todo}`,
     note.is_todo && note.todo_completed ? `completed: ${new Date(note.todo_completed).toISOString()}` : null,
     note.is_favorite ? 'favorite: true' : null,
@@ -55,8 +63,13 @@ export function generateObsidianMarkdown(note: Note, folderPath: string = ''): s
     .join('\n');
 
   let noteBody = note.body || '';
-  if (note.is_encrypted && note.encrypted_data && !noteBody) {
-    noteBody = `-----BEGIN QALAM ENCRYPTED PAYLOAD-----\n${note.encrypted_data.ciphertext}\n-----END QALAM ENCRYPTED PAYLOAD-----`;
+  if (isEncryptedWithPayload && note.encrypted_data) {
+    noteBody = `-----BEGIN QALAM ENCRYPTED PAYLOAD-----\n${JSON.stringify({
+      v: note.encrypted_data.v || 1,
+      ciphertext: note.encrypted_data.ciphertext,
+      iv: note.encrypted_data.iv,
+      salt: note.encrypted_data.salt,
+    })}\n-----END QALAM ENCRYPTED PAYLOAD-----`;
   }
 
   return `${frontmatter}\n${noteBody}\n`;
@@ -105,10 +118,10 @@ export async function exportToObsidianVaultZip(
   const attachmentFileMap = new Map<string, string>();
   const exportedAttachmentsFolder = zip.folder('attachments');
 
-  // Find all attachments referenced in active notes
+  // Find all attachments referenced in active non-encrypted notes
   const referencedAttachmentIds = new Set<string>();
   for (const note of notes) {
-    if (note.is_deleted) continue;
+    if (note.is_deleted || note.is_encrypted) continue;
     if (note.attachments) {
       note.attachments.forEach((a) => referencedAttachmentIds.add(a.id));
     }
@@ -141,7 +154,9 @@ export async function exportToObsidianVaultZip(
     if (note.is_deleted) continue;
 
     const folderPath = note.folder_id ? getFolderPath(note.folder_id) : '';
-    const baseName = sanitizePathName(note.title, 'Untitled');
+    const baseName = note.is_encrypted
+      ? sanitizePathName(`encrypted-${note.id}`, 'Encrypted-Note')
+      : sanitizePathName(note.title, 'Untitled');
 
     let fileName = `${baseName}.md`;
     let fullPath = folderPath ? `${folderPath}/${fileName}` : fileName;
@@ -154,9 +169,9 @@ export async function exportToObsidianVaultZip(
     }
     usedPaths.add(fullPath);
 
-    // Rewrite attachment references: attachment:att_xxx -> attachments/fileName
+    // Rewrite attachment references only for unencrypted notes
     let noteToExport = note;
-    if (attachmentFileMap.size > 0 && note.body) {
+    if (!note.is_encrypted && attachmentFileMap.size > 0 && note.body) {
       let rewrittenBody = note.body;
       for (const [attId, attFileName] of attachmentFileMap.entries()) {
         rewrittenBody = rewrittenBody.split(`attachment:${attId}`).join(`attachments/${attFileName}`);
@@ -189,6 +204,7 @@ export async function exportToObsidianVaultZip(
  * Parses YAML frontmatter and markdown body from an imported file
  */
 export function parseObsidianMarkdown(fileContent: string): {
+  id?: string;
   title?: string;
   tags: string[];
   body: string;
@@ -198,8 +214,11 @@ export function parseObsidianMarkdown(fileContent: string): {
   todoCompleted?: number;
   isFavorite?: boolean;
   isPinned?: boolean;
+  isEncrypted?: boolean;
+  encryptedData?: Note['encrypted_data'];
 } {
   const result = {
+    id: undefined as string | undefined,
     title: undefined as string | undefined,
     tags: [] as string[],
     body: fileContent,
@@ -209,6 +228,8 @@ export function parseObsidianMarkdown(fileContent: string): {
     todoCompleted: 0,
     isFavorite: false,
     isPinned: false,
+    isEncrypted: false,
+    encryptedData: undefined as Note['encrypted_data'] | undefined,
   };
 
   const frontmatterMatch = fileContent.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
@@ -239,7 +260,9 @@ export function parseObsidianMarkdown(fileContent: string): {
       inTagsList = false;
     }
 
-    if (trimmed.startsWith('title:')) {
+    if (trimmed.startsWith('id:')) {
+      result.id = trimmed.replace(/^id:\s*/, '').replace(/^["']|["']$/g, '').trim();
+    } else if (trimmed.startsWith('title:')) {
       result.title = trimmed.replace(/^title:\s*/, '').replace(/^["']|["']$/g, '').trim();
     } else if (trimmed.startsWith('tags:')) {
       const inlineTags = trimmed.replace(/^tags:\s*/, '').trim();
@@ -265,17 +288,41 @@ export function parseObsidianMarkdown(fileContent: string): {
       result.isFavorite = trimmed.includes('true');
     } else if (trimmed.startsWith('pinned:')) {
       result.isPinned = trimmed.includes('true');
+    } else if (trimmed.startsWith('is_encrypted:')) {
+      result.isEncrypted = trimmed.includes('true');
     }
   }
 
-  // Also collect any inline #tag mentions inside markdown body (like #riset/islam)
-  const inlineTagMatches = result.body.match(/(?:^|\s)#[a-zA-Z\u0600-\u06FF0-9_\-\/]+/g);
-  if (inlineTagMatches) {
-    for (const match of inlineTagMatches) {
-      const tag = match.trim().replace(/^#/, '');
-      // Exclude markdown headings (e.g. ##, ###)
-      if (tag && !/^[#\s]+$/.test(tag) && !result.tags.includes(tag)) {
-        result.tags.push(tag);
+  const encBlockMatch = result.body.match(
+    /-----BEGIN QALAM ENCRYPTED PAYLOAD-----\s*([\s\S]*?)\s*-----END QALAM ENCRYPTED PAYLOAD-----/
+  );
+  if (encBlockMatch && encBlockMatch[1]) {
+    try {
+      const parsedEnc = JSON.parse(encBlockMatch[1].trim());
+      if (parsedEnc?.ciphertext && parsedEnc?.iv) {
+        result.isEncrypted = true;
+        result.encryptedData = {
+          v: typeof parsedEnc.v === 'number' ? parsedEnc.v : 1,
+          ciphertext: String(parsedEnc.ciphertext),
+          iv: String(parsedEnc.iv),
+          salt: String(parsedEnc.salt || ''),
+        };
+      }
+    } catch {
+      // Ignore malformed JSON envelope
+    }
+  }
+
+  if (!result.isEncrypted) {
+    // Also collect any inline #tag mentions inside markdown body (like #riset/islam)
+    const inlineTagMatches = result.body.match(/(?:^|\s)#[a-zA-Z\u0600-\u06FF0-9_\-\/]+/g);
+    if (inlineTagMatches) {
+      for (const match of inlineTagMatches) {
+        const tag = match.trim().replace(/^#/, '');
+        // Exclude markdown headings (e.g. ##, ###)
+        if (tag && !/^[#\s]+$/.test(tag) && !result.tags.includes(tag)) {
+          result.tags.push(tag);
+        }
       }
     }
   }
@@ -423,8 +470,11 @@ export async function importVaultZip(zipFile: File | Blob): Promise<ImportVaultR
         // Collect tags
         parsed.tags.forEach((t) => newTagsSet.add(t));
 
-        const noteId = `note_${Date.now()}_${Math.random().toString(36).substr(2, 7)}`;
-        await db.notes.put({
+        const noteId =
+          parsed.isEncrypted && parsed.id
+            ? parsed.id
+            : `note_${Date.now()}_${Math.random().toString(36).substr(2, 7)}`;
+        const candidateNote = cleanNoteForDb({
           id: noteId,
           folder_id: folderId || '',
           title: finalTitle,
@@ -437,12 +487,16 @@ export async function importVaultZip(zipFile: File | Blob): Promise<ImportVaultR
           is_favorite: !!parsed.isFavorite,
           is_pinned: !!parsed.isPinned,
           is_deleted: false,
-          is_encrypted: false,
+          is_encrypted: Boolean(parsed.isEncrypted && parsed.encryptedData),
+          encrypted_data: parsed.encryptedData,
           order: Date.now(),
           sync_status: 'pending',
           created_time: parsed.createdTime || Date.now(),
           updated_time: parsed.updatedTime || Date.now(),
         });
+        await db.notes.put(
+          candidateNote.is_encrypted ? stripEncryptedNotePlaintext(candidateNote) : candidateNote
+        );
         notesCount++;
       }
     }

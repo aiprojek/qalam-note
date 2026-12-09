@@ -31,11 +31,10 @@ import {
   Hash,
   CopySlash,
 } from 'lucide-react';
-import DOMPurify from 'dompurify';
 import type { WikiBundle, WikiFolderItem, WikiNoteItem } from '../types/wiki';
 import type { KanbanBoardData, KanbanPriority } from '../types';
 import { decryptWithPassword } from '../services/crypto';
-import { wrapTablesWithScrollContainer } from '../utils/markdown';
+import { wrapTablesWithScrollContainer, sanitizeHtml } from '../utils/markdown';
 import { calculateKanbanStats } from '../utils/kanbanSerializer';
 import { QalamIcon } from './icons/QalamIcon';
 
@@ -278,8 +277,9 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
     }
 
     try {
+      const sanitizedHtml = sanitizeHtml(currentNote.html);
       const parser = new DOMParser();
-      const doc = parser.parseFromString(currentNote.html, 'text/html');
+      const doc = parser.parseFromString(sanitizedHtml, 'text/html');
       const headEls = doc.querySelectorAll('h1, h2, h3, h4');
       const items: TocHeading[] = [];
       const seenIds = new Set<string>();
@@ -324,7 +324,7 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
       };
     } catch {
       return {
-        processedHtml: currentNote.html,
+        processedHtml: sanitizeHtml(currentNote.html),
         headings: [],
       };
     }

@@ -197,13 +197,21 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
                       untuk membuat spreadsheet baru. Beri judul <strong>"Qalam Notes Store"</strong>.
                     </li>
                     <li>Di menu atas Google Spreadsheet, klik <strong>Ekstensi &gt; Apps Script</strong>.</li>
-                    <li>Hapus semua kode di editor <code>Code.gs</code>, lalu tempel kode skrip di bawah.</li>
-                    <li>Klik tombol biru <strong>Terapkan (Deploy)</strong> &gt; <strong>Penerapan baru (New deployment)</strong>.</li>
+                    <li>Hapus semua kode di editor <code>Code.gs</code>, lalu tempel kode skrip di bawah dan simpan (<code>Ctrl+S</code>).</li>
+                    <li>
+                      <strong>Wajib Keamanan (Token Publikasi):</strong> Di bilah kiri Apps Script, buka <strong>Project Settings (ikon roda gigi)</strong> &gt; gulir ke bagian <strong>Script properties</strong> &gt; klik <strong>Add script property</strong>:
+                      <div className="mt-1 p-2 rounded-lg bg-slate-900/80 border border-slate-700/60 font-mono text-[10px] text-emerald-300">
+                        Property: <strong>PUBLISH_TOKEN</strong><br />
+                        Value: <strong>[string acak minimal 32 karakter, mis. hasil generator password]</strong>
+                      </div>
+                      Klik <strong>Save script properties</strong>.
+                    </li>
+                    <li>Klik tombol biru <strong>Terapkan (Deploy)</strong> &gt; <strong>Penerapan baru (New deployment)</strong> (atau <em>Kelola penerapan &gt; Versi baru</em> jika memperbarui skrip).</li>
                     <li>Pilih jenis <strong>Aplikasi web (Web app)</strong>.</li>
                     <li>Atur <strong>Jalankan sebagai (Execute as)</strong> ke <strong>Saya (Me)</strong>.</li>
-                    <li>Atur <strong>Yang memiliki akses (Who has access)</strong> ke <strong>Siapa saja (Anyone)</strong>.</li>
+                    <li>Atur <strong>Yang memiliki akses (Who has access)</strong> ke <strong>Siapa saja (Anyone)</strong> (pembacaan GET tetap terbuka; penulisan POST dilindungi token).</li>
                     <li>Klik <strong>Terapkan</strong>, berikan izin Google, lalu salin <strong>URL Aplikasi Web</strong>.</li>
-                    <li>Tempelkan URL ke kolom URL Publikasi di Qalam Note!</li>
+                    <li>Tempelkan <strong>URL</strong> dan <strong>PUBLISH_TOKEN</strong> yang sama ke kolom Pengaturan Publikasi di Qalam Note!</li>
                   </ol>
                 ) : (
                   <ol className={`space-y-2 pl-4 list-decimal text-[11px] sm:text-xs leading-relaxed ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
@@ -215,13 +223,21 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
                       to create a new Google Sheet. Name it <strong>"Qalam Notes Store"</strong>.
                     </li>
                     <li>In the top menu bar, click <strong>Extensions &gt; Apps Script</strong>.</li>
-                    <li>Clear any default code in <code>Code.gs</code>, then paste the script code shown below.</li>
-                    <li>Click the blue <strong>Deploy</strong> button &gt; <strong>New deployment</strong>.</li>
+                    <li>Clear any default code in <code>Code.gs</code>, paste the script code shown below, and save (<code>Ctrl+S</code>).</li>
+                    <li>
+                      <strong>Required Security (Publish Token):</strong> On the left sidebar of Apps Script, open <strong>Project Settings (gear icon)</strong> &gt; scroll to <strong>Script properties</strong> &gt; click <strong>Add script property</strong>:
+                      <div className="mt-1 p-2 rounded-lg bg-slate-900/80 border border-slate-700/60 font-mono text-[10px] text-emerald-300">
+                        Property: <strong>PUBLISH_TOKEN</strong><br />
+                        Value: <strong>[random secret string of at least 32 characters]</strong>
+                      </div>
+                      Click <strong>Save script properties</strong>.
+                    </li>
+                    <li>Click the blue <strong>Deploy</strong> button &gt; <strong>New deployment</strong> (or <em>Manage deployments &gt; New version</em> when updating).</li>
                     <li>Click the gear icon next to "Select type" and choose <strong>Web app</strong>.</li>
                     <li>Set <strong>Execute as</strong> to <strong>Me</strong>.</li>
-                    <li>Set <strong>Who has access</strong> to <strong>Anyone</strong>.</li>
+                    <li>Set <strong>Who has access</strong> to <strong>Anyone</strong> (public GET stays open for readers; POST writes require your token).</li>
                     <li>Click <strong>Deploy</strong>, grant Google permissions, and copy the <strong>Web App URL</strong>.</li>
-                    <li>Paste the copied URL into the Publishing URL field in Qalam Note!</li>
+                    <li>Paste both the <strong>Web App URL</strong> and your <strong>PUBLISH_TOKEN</strong> into Qalam Note's Publishing Settings!</li>
                   </ol>
                 )}
               </div>
@@ -269,17 +285,17 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
                       Kembali ke menu <strong>Workers &amp; Pages</strong> &gt; klik <strong>Create application</strong> &gt; <strong>Create Worker</strong> &gt; klik <strong>Deploy</strong>.
                     </li>
                     <li>
-                      Masuk ke Worker yang baru dibuat &gt; buka <strong>Settings &gt; Variables &gt; KV Namespace Bindings</strong> &gt; klik <strong>Add binding</strong>:
-                      <div className="mt-1 p-2 rounded-lg bg-slate-900/70 border border-slate-700/60 font-mono text-[10px]">
-                        Variable name: <strong>QALAM_KV</strong><br />
-                        KV namespace: <strong>QALAM_KV</strong>
+                      Masuk ke Worker yang baru dibuat &gt; buka <strong>Settings &gt; Variables &amp; Secrets</strong>:
+                      <div className="mt-1 p-2 rounded-lg bg-slate-900/80 border border-slate-700/60 font-mono text-[10px] text-emerald-300 space-y-1">
+                        <div><strong>KV Namespace Binding:</strong> Variable name: <code>QALAM_KV</code> → KV Namespace: <code>QALAM_KV</code></div>
+                        <div><strong>Secret Variable (WAJIB):</strong> Name: <code>SYNC_TOKEN</code> → Value: <strong>[string acak min 32 karakter]</strong></div>
                       </div>
                     </li>
                     <li>
                       Buka tab <strong>Code</strong> pada Worker, hapus seluruh kode bawaan, lalu tempel kode skrip di bawah.
                     </li>
                     <li>Klik <strong>Deploy</strong>. Salin URL Worker Anda (contoh: <code>https://qalam-notes.username.workers.dev</code>).</li>
-                    <li>Tempelkan URL tersebut ke kolom URL Publikasi di Qalam Note!</li>
+                    <li>Tempelkan <strong>URL Worker</strong> dan <strong>SYNC_TOKEN</strong> tersebut ke Pengaturan Publikasi / Sinkronisasi Qalam Note!</li>
                   </ol>
                 ) : (
                   <ol className={`space-y-2 pl-4 list-decimal text-[11px] sm:text-xs leading-relaxed ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
@@ -297,17 +313,17 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
                       Go back to <strong>Workers &amp; Pages</strong> &gt; click <strong>Create application</strong> &gt; <strong>Create Worker</strong> &gt; click <strong>Deploy</strong>.
                     </li>
                     <li>
-                      Open your newly created Worker &gt; navigate to <strong>Settings &gt; Variables &gt; KV Namespace Bindings</strong> &gt; click <strong>Add binding</strong>:
-                      <div className="mt-1 p-2 rounded-lg bg-slate-900/70 border border-slate-700/60 font-mono text-[10px]">
-                        Variable name: <strong>QALAM_KV</strong><br />
-                        KV namespace: <strong>QALAM_KV</strong>
+                      Open your newly created Worker &gt; navigate to <strong>Settings &gt; Variables &amp; Secrets</strong>:
+                      <div className="mt-1 p-2 rounded-lg bg-slate-900/80 border border-slate-700/60 font-mono text-[10px] text-emerald-300 space-y-1">
+                        <div><strong>KV Namespace Binding:</strong> Variable name: <code>QALAM_KV</code> → KV Namespace: <code>QALAM_KV</code></div>
+                        <div><strong>Secret Variable (REQUIRED):</strong> Name: <code>SYNC_TOKEN</code> → Value: <strong>[random string min 32 chars]</strong></div>
                       </div>
                     </li>
                     <li>
                       Open the <strong>Code</strong> tab in the Worker, clear the default template, then paste the script code below.
                     </li>
                     <li>Click <strong>Deploy</strong>. Copy your Worker URL (e.g. <code>https://qalam-notes.username.workers.dev</code>).</li>
-                    <li>Paste the Worker URL into the Publishing URL field in Qalam Note!</li>
+                    <li>Paste both the <strong>Worker URL</strong> and <strong>SYNC_TOKEN</strong> into Qalam Note Publishing / Sync Settings!</li>
                   </ol>
                 )}
               </div>
@@ -347,13 +363,13 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
                         npm init -y &amp;&amp; npm install express cors
                       </div>
                     </li>
-                    <li>Jalankan server:
+                    <li>Atur token rahasia wajib (min 32 karakter acak) lalu jalankan server:
                       <div className="mt-1 p-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-[11px] text-emerald-400">
-                        node server.js
+                        export SYNC_TOKEN="string-acak-minimal-32-karakter" &amp;&amp; node server.js
                       </div>
                     </li>
                     <li>Gunakan reverse-proxy HTTPS seperti Nginx, Caddy, atau Cloudflare Tunnel untuk mengekspos endpoint Anda secara aman (contoh: <code>https://api.domainanda.com/qalam-publish</code>).</li>
-                    <li>Tempelkan URL tersebut ke pengaturan publikasi Qalam Note!</li>
+                    <li>Tempelkan URL dan <code>SYNC_TOKEN</code> tersebut ke pengaturan Qalam Note!</li>
                   </ol>
                 ) : (
                   <ol className={`space-y-2 pl-4 list-decimal text-[11px] sm:text-xs leading-relaxed ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
@@ -363,13 +379,13 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
                         npm init -y &amp;&amp; npm install express cors
                       </div>
                     </li>
-                    <li>Start the Node.js server:
+                    <li>Set the required secret token (min 32 random chars) and start the server:
                       <div className="mt-1 p-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-[11px] text-emerald-400">
-                        node server.js
+                        export SYNC_TOKEN="random-secret-at-least-32-chars" &amp;&amp; node server.js
                       </div>
                     </li>
                     <li>Use an HTTPS reverse-proxy like Nginx, Caddy, or Cloudflare Tunnel to expose your endpoint securely (e.g. <code>https://api.yourdomain.com/qalam-publish</code>).</li>
-                    <li>Paste that HTTPS URL into Qalam Note Publishing Settings!</li>
+                    <li>Paste that HTTPS URL and <code>SYNC_TOKEN</code> into Qalam Note Settings!</li>
                   </ol>
                 )}
               </div>

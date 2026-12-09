@@ -11,8 +11,8 @@ export interface ChangelogItem {
   };
 }
 
-export const APP_VERSION = '1.8.0';
-export const APP_BUILD_DATE = '2026-11-20';
+export const APP_VERSION = '1.8.1';
+export const APP_BUILD_DATE = '2026-12-05';
 export const APP_LICENSE_NAME = 'GNU General Public License v3.0';
 export const APP_LICENSE_SHORT = 'GNU GPL v3';
 export const APP_LICENSE_URL = 'https://www.gnu.org/licenses/gpl-3.0.html';
@@ -24,28 +24,50 @@ export const GITHUB_REPO_URL = 'https://github.com/aiprojek/qalam-note';
 
 export const APP_CHANGELOG: ChangelogItem[] = [
   {
-    version: '1.8.0',
-    date: '2026-11-20',
+    version: '1.8.1',
+    date: '2026-12-05',
     title: {
-      id: 'Pembaruan v1.8.0: Enkripsi Ujung-ke-Ujung (Zero-Knowledge E2EE Sync), Format Envelope Aman, Pertukaran Kunci Lintas-Perangkat, & Perbaikan Lockfile CI/CD',
-      en: 'v1.8.0 Milestone Release: Client-Side Zero-Knowledge E2EE Sync, Secure Markdown Envelopes, Cross-Device Key Exchange Pairing, & CI/CD Lockfile Fix',
+      id: 'Pembaruan v1.8.1: Perbaikan Parser Markdown (marked), Autentikasi Token Publikasi/Sync, Perbaikan Round-Trip WYSIWYG, & Penguatan Sanitasi HTML + CSP',
+      en: 'v1.8.1 Patch Release: Markdown AST Parser (marked), Publish/Sync Token Authentication, WYSIWYG Round-Trip Fixes & Unified HTML Sanitization + CSP',
     },
     highlights: {
       id: [
-        'Enkripsi Ujung-ke-Ujung Klien Penuh (Zero-Knowledge E2EE Sync): Seluruh catatan terenkripsi kini diproteksi menggunakan cipher AES-GCM 256-bit dan derivasi kunci PBKDF2 langsung di browser sebelum diunggah ke penyedia sinkronisasi awan (WebDAV, Dropbox, Cloudflare KV, maupun Self-Hosted Node.js Server). Backend penyimpanan hanya menerima ciphertext teracak tanpa pernah mengetahui judul, isi, tag, lampiran, maupun status catatan.',
-        'Format Berkas Envelope Markdown (.md) Terenkripsi: Menghadirkan spesifikasi amplop enkripsi standar dengan metadata khusus (is_encrypted: 1, encryption_iv, encryption_salt, encrypted_data) dan payload terisolasi. Judul pada penyimpanan awan dimasking otomatis menjadi [Catatan Terenkripsi E2EE] dan metadata tag dibersihkan dari frontmatter untuk mencegah kebocoran informasi.',
-        'Kode Pairing Sinkronisasi Lintas-Perangkat (Cross-Device E2EE Pairing): Menambahkan dukungan pertukaran parameter kriptografi aman pada kode pairing (QLMSYNC1_...) yang memaketkan salt dan verifier hash. Memindai atau menempelkan kode pairing pada perangkat lain langsung menyelaraskan konfigurasi sinkronisasi dan parameter E2EE secara instan.',
-        'Dekripsi Batch Otomatis & Proteksi Memori Zero-Knowledge: Saat brankas (vault) dalam kondisi terkunci, memori runtime aplikasi (body: "") dan cuplikan teks di daftar catatan disanitasi serta digantikan dengan lencana gembok aman. Saat kata sandi brankas dimasukkan, sistem melakukan dekripsi batch otomatis di memori lokal.',
-        'Perbaikan Integritas Lockfile & CI/CD Clean-Install: Memperbarui dan menyinkronkan package-lock.json untuk mengatasi galat build EUSAGE pada npm ci di Cloudflare Pages dan pipeline CI otomatis (termasuk modul @types/katex, katex, dan commander).',
-        'Audit Keamanan & Penguatan Privasi UI: Menutup celah kebocoran cuplikan teks (snippet) pada daftar catatan saat vault terkunci, serta memastikan ekspor cadangan Markdown mempertahankan enkripsi ciphertext tanpa memaparkan data mentah.',
+        'Mesin Parser Markdown Berbasis AST (marked): Menggantikan pipeline regex dengan parser terstruktur marked beserta ekstensi kustom untuk WikiLink ([[...]]), sorotan (==...==), sub/sup (~...~, ^...^), catatan kaki ([^1]), callout multi-baris (> [!NOTE]), formula KaTeX ($...$ / $$...$$), checklist, tabel, dan deteksi arah RTL per blok secara akurat. Isi blok kode dan kode inline tetap utuh tanpa diproses sintaksis luar, tautan berkurung ganda ditangani benar, dan blockquote multi-baris digabung rapi.',
+        'Perbaikan Menyeluruh Konversi WYSIWYG <-> Markdown: Memastikan checkbox hanya diproses pada item tugas langsung (tidak menyisipkan "- [ ] " ke seluruh dokumen), menghilangkan pembungkus <div dir> berulang yang sesuai arah catatan, mempertahankan bahasa blok kode dan blok matematika $$, mengonversi referensi catatan kaki ke [^id], serta menjaga sel kosong, perataan kolom (:--, :-:, --:), dan karakter pipa ter-escape (\\|) pada tabel.',
+        'Autentikasi Backend Publikasi & Sinkronisasi Fail-Closed: Templat Google Apps Script kini mewajibkan Script Property PUBLISH_TOKEN pada aksi tulis/hapus, sementara Worker Cloudflare memvalidasi SYNC_TOKEN melalui header Authorization Bearer atau x-sync-token secara constant-time untuk seluruh aksi tulis dan publikasi. Pembacaan tautan publik (GET) tetap terbuka tanpa token.',
+        'Sanitasi HTML Terpadu & Kebijakan Keamanan Konten (CSP): Menyatukan konfigurasi sanitasi DOMPurify untuk editor WYSIWYG, tempel (paste), undo/redo, pratinjau publikasi, dan pembaca Web/Wiki publik—menyaring tag/atribut berisiko, membatasi input khusus checkbox, menegakkan rel="noopener noreferrer" pada tautan eksternal, menerapkan <meta http-equiv="Content-Security-Policy"> di index.html, serta merapikan dependensi yang tidak terpakai.',
       ],
       en: [
-        'Full Client-Side Zero-Knowledge E2EE Sync: All encrypted notes are securely ciphered with AES-GCM 256-bit and PBKDF2 key derivation directly in the client browser before uploading to remote backends (WebDAV, Dropbox, Cloudflare KV, or Self-Hosted Node.js Server). Cloud servers only receive random ciphertext with zero knowledge of titles, bodies, tags, or attachments.',
-        'Encrypted Markdown Envelope Specification (.md): Formatted encrypted notes using a dedicated envelope structure with robust headers, metadata (is_encrypted: 1, encryption_iv, encryption_salt, encrypted_data), and payload isolation. Titles are masked to [Catatan Terenkripsi E2EE] and tag metadata is stripped on remote storage to prevent metadata exposure.',
-        'Cross-Device Pairing Code Crypto Exchange: Enhanced the sync pairing code protocol (QLMSYNC1_...) to transport E2EE salt and verifier hashes. Importing or scanning the pairing code on a secondary device configures both sync credentials and E2EE parameters seamlessly.',
-        'Automatic Batch Decryption & In-Memory Zero-Knowledge Shield: When the vault is locked, local memory (body: "") and note list excerpts are sanitized and replaced with a security badge. Unlocking the vault triggers instant in-memory batch decryption.',
-        'CI/CD Lockfile & Clean Install Fix: Synchronized package-lock.json to eliminate npm ci EUSAGE build failures on Cloudflare Pages and automated CI workflows for newly integrated dependencies (@types/katex, katex, commander).',
-        'Security Audit & UI Privacy Hardening: Eliminated snippet preview text leakage in NoteList when the vault is locked and ensured Obsidian markdown exports preserve ciphertext integrity without plain-text exposure.',
+        'AST-Based Markdown Parser (marked): Replaced the regex pipeline with a structured marked AST parser and custom extensions for WikiLinks ([[...]]), highlights (==...==), sub/sup (~...~, ^...^), footnotes ([^1]), properly closed multi-line callouts (> [!NOTE]), KaTeX math ($...$ / $$...$$), checklists, tables, and per-block RTL detection. Code blocks and inline code remain strictly literal, parenthesized URLs parse cleanly, and multi-line blockquotes stay unified.',
+        'WYSIWYG <-> Markdown Round-Trip Fixes: Restricted checklist parsing to direct child checkboxes so documents are never prefixed globally, omitted redundant <div dir> wrappers matching note direction, preserved fenced code languages and display $$ math blocks, converted footnote references cleanly to [^id], and preserved empty table cells, column alignments, and escaped pipes (\\|).',
+        'Fail-Closed Publish & Sync Backend Authentication: Google Apps Script templates require Script Property PUBLISH_TOKEN for write/delete operations, and Cloudflare Worker templates validate SYNC_TOKEN via constant-time comparison on Authorization Bearer or x-sync-token headers across all write and publish actions while keeping public GET reads open.',
+        'Unified HTML Sanitization & Content Security Policy (CSP): Standardized strict DOMPurify sanitization across the WYSIWYG editor, paste handlers, undo/redo snapshots, publish previews, and Web/Wiki readers—filtering unsafe tags, attributes, and URI schemes while enforcing rel="noopener noreferrer", adding a Content Security Policy meta tag in index.html, and removing unused dependencies.',
+      ],
+    },
+  },
+  {
+    version: '1.8.0',
+    date: '2026-11-20',
+    title: {
+      id: 'Pembaruan v1.8.0: Enkripsi Ujung-ke-Ujung Sisi Klien yang Diperkuat (PBKDF2 600k + AAD v2), Penyimpanan Ciphertext-Only di IndexedDB, Pairing Terenkripsi PIN 6-Digit, & Perbaikan Lockfile CI/CD',
+      en: 'v1.8.0 Milestone Release: Hardened Client-Side E2EE (PBKDF2 600k + AAD v2), Ciphertext-Only IndexedDB Storage, PIN-Encrypted Device Pairing, & CI/CD Lockfile Fix',
+    },
+    highlights: {
+      id: [
+        'Enkripsi Sisi Klien AES-GCM 256-bit dengan Pengikatan AAD v2: Catatan terenkripsi diproteksi menggunakan AES-GCM 256-bit dan PBKDF2-SHA256 (600.000 iterasi untuk brankas baru, dengan migrasi tombol "Tingkatkan keamanan kunci" bagi brankas lama). Setiap payload v2 mengikat ciphertext ke konteks catatan (id|updated_time) melalui Additional Authenticated Data (AAD) sambil tetap mendukung pembacaan payload v1 lama.',
+        'Penyimpanan Ciphertext-Only di IndexedDB & Dekripsi Khusus Memori: Untuk catatan terenkripsi, penyimpanan lokal IndexedDB hanya menyimpan ID, metadata, dan amplop ciphertext—judul, isi, tag, lampiran, dan data kanban dibersihkan dari disk. Saat brankas dibuka, dekripsi dilakukan hanya di memori aplikasi tanpa menulis plaintext kembali ke IndexedDB.',
+        'Verifikasi Brankas Tanpa Hash Cepat & Dukungan Normalisasi NFKC: Menghapus verifier_hash SHA-256 cepat dan menggantinya dengan verifikasi dekripsi payload check terenkripsi (PBKDF2 penuh), dengan migrasi otomatis satu kali bagi brankas lama serta normalisasi sandi NFKC dan perhitungan byte UTF-8 agar kata sandi aksara Arab/Unicode panjang berfungsi mulus.',
+        'Kode Pairing Terenkripsi PIN 6 Digit Sekali Pakai (QLMSYNC2_): Kredensial sinkronisasi, token publikasi, dan parameter E2EE dienkripsi menggunakan PIN acak 6 digit sekali pakai (PBKDF2 600.000 + AES-GCM) dengan masa berlaku maksimal 10 menit.',
+        'Format Berkas Envelope Markdown (.md) Terenkripsi & Audit Keamanan Sync: Judul jarak jauh disamarkan menjadi [Catatan Terenkripsi E2EE], tag plaintext dihapus dari metadata sinkronisasi, serta kegagalan dekripsi saat sinkronisasi kini menampilkan notifikasi toast ringkas sekali per proses sync.',
+        'Perbaikan Integritas Lockfile & CI/CD Clean-Install: Memperbarui package-lock.json untuk mengatasi galat build EUSAGE pada npm ci di Cloudflare Pages dan pipeline CI otomatis (termasuk @types/katex, katex, dan commander).',
+      ],
+      en: [
+        'Hardened Client-Side AES-GCM 256-bit E2EE with AAD v2 Binding: Encrypted notes use AES-GCM 256-bit and PBKDF2-SHA256 (600,000 iterations for new vaults, with an atomic "Upgrade key security" tool for legacy vaults). Version 2 payloads bind ciphertext to `${note.id}|${updated_time}` via AAD while retaining backwards compatibility with legacy v1 payloads.',
+        'Ciphertext-Only IndexedDB Storage & In-Memory Unlocking: Encrypted notes in IndexedDB store only IDs, metadata, and encrypted envelopes—title, body, tags, attachments, and Kanban data are stripped from disk. Unlocking decrypts exclusively into React memory without persisting plaintext back to IndexedDB.',
+        'Slow Key-Derived Vault Verification & NFKC Normalization: Removed fast SHA-256 verifier_hash in favor of decrypting an encrypted check payload, with seamless one-time migration for legacy vaults plus NFKC passphrase normalization and UTF-8 byte-length hashing for multi-byte Arabic and Unicode passphrases.',
+        'One-Time 6-Digit PIN Encrypted Pairing Codes (QLMSYNC2_): Sync credentials, tokens, and E2EE parameters are encrypted with an ephemeral 6-digit PIN (PBKDF2 600,000 + AES-GCM) and automatically expire after 10 minutes.',
+        'Encrypted Markdown Envelope & Sync Hardening: Masks encrypted remote titles as [Catatan Terenkripsi E2EE], strips plaintext tags from remote metadata, displays a single summary toast when remote decryption fails during sync, and hardens publish URL obfuscation.',
+        'CI/CD Lockfile & Clean Install Fix: Synchronized package-lock.json to resolve npm ci EUSAGE build failures on Cloudflare Pages and automated CI workflows for newly integrated dependencies (@types/katex, katex, commander).',
       ],
     },
   },
@@ -135,7 +157,7 @@ export const APP_CHANGELOG: ChangelogItem[] = [
     },
     highlights: {
       id: [
-        'Sinkronisasi Vault Multi-Target (Cloudflare Worker KV & Server Mandiri): Selain WebDAV dan Dropbox, kini pengguna dapat menyinkronkan seluruh brankas catatan ke Cloudflare Worker KV (edge serverless <15ms) dan Server Mandiri (Node.js/Docker VPS pribadi) dengan enkripsi Zero-Knowledge E2EE penuh.',
+        'Sinkronisasi Vault Multi-Target (Cloudflare Worker KV & Server Mandiri): Selain WebDAV dan Dropbox, kini pengguna dapat menyinkronkan seluruh brankas catatan ke Cloudflare Worker KV (edge serverless <15ms) dan Server Mandiri (Node.js/Docker VPS pribadi) dengan enkripsi E2EE sisi klien.',
         '4 Pilihan Backend Publikasi Web & Wiki: Publikasikan catatan dan wiki interaktif ke berbagai backend hosting sesuai preferensi: Google Apps Script & Sheets (bebas server), Cloudflare Worker (edge global KV), Server Mandiri (REST API pribadi), atau GitHub Gist/Repository.',
         'Pembaruan Skrip Worker & Server Mandiri: Skrip "worker.js" dan "server.js" terpadu untuk melayani publikasi web dan wiki sekaligus sinkronisasi berkas brankas terenkripsi (sync_list, sync_get, sync_put, sync_del) dengan proteksi token rahasia.',
         'Kode Pairing Multi-Target (QLMSYNC1_...): Format pairing kilat antar-perangkat generasi baru yang mendukung WebDAV, Dropbox, Cloudflare Worker, dan Server Mandiri dalam satu format kode ringkas.',
@@ -144,7 +166,7 @@ export const APP_CHANGELOG: ChangelogItem[] = [
         'Peningkatan Kontras & Disiplin Zero-Pill: Menghapus label latency pill pada kartu pilihan backend publikasi serta menyempurnakan kontras hover tab pengaturan sesuai standar WCAG AA.',
       ],
       en: [
-        'Multi-Backend Vault Synchronization (Cloudflare Worker KV & Self-Hosted): In addition to WebDAV and Dropbox, users can now sync their vaults to Cloudflare Worker KV (<15ms edge) and Self-Hosted Node.js/Docker servers with full Zero-Knowledge E2EE security.',
+        'Multi-Backend Vault Synchronization (Cloudflare Worker KV & Self-Hosted): In addition to WebDAV and Dropbox, users can now sync their vaults to Cloudflare Worker KV (<15ms edge) and Self-Hosted Node.js/Docker servers with client-side E2EE security.',
         '4 Web & Wiki Publishing Backend Providers: Publish notes and interactive wikis to your preferred backend hosting: Google Apps Script & Sheets (serverless), Cloudflare Worker (global edge KV), Self-Hosted Server (private REST API), or GitHub Gist/Repository.',
         'Unified Worker & Server Backend Scripts: The "worker.js" and "server.js" templates now serve both public web/wiki hosting and bidirectional encrypted vault synchronization with optional secret token protection.',
         'Next-Gen Multi-Target Device Pairing Codes (QLMSYNC1_...): Universal pairing format seamlessly connects WebDAV, Dropbox, Cloudflare Worker, and Self-Hosted backends in one compact code.',
@@ -166,7 +188,7 @@ export const APP_CHANGELOG: ChangelogItem[] = [
         'Publikasi Folder sebagai Wiki Interaktif (Zim-Style Digital Garden): Publikasikan seluruh buku catatan (notebook) beserta seluruh hierarki subfolder dan catatannya ke web via Google Sheets (GAS) menjadi Digital Garden publik mandiri.',
         'Antarmuka Pembaca Web Wiki (Public Wiki Reader SPA): Dilengkapi bilah samping kiri dengan pohon hierarki folder/catatan, kotak pencarian instan antar-halaman wiki, remah roti (breadcrumbs), dan navigasi WikiLink ([[...]]) instan sisi klien (SPA) tanpa perlu memuat ulang peramban.',
         'Daftar Isi Otomatis (Table of Contents) pada Wiki: Otomatis memindai heading H1-H3 dengan kemampuan lompat langsung (smooth anchor scroll) dan animasi flash penyorot elemen aktif.',
-        'Opsi Perlindungan Kata Sandi Klien (Zero-Knowledge AES-GCM 256): Pengguna dapat mengunci akses publik wiki dengan kata sandi sebelum dibaca oleh audiens.',
+        'Opsi Perlindungan Kata Sandi Klien (AES-GCM 256): Pengguna dapat mengunci akses publik wiki dengan kata sandi sebelum dibaca oleh audiens.',
         'Peningkatan Google Apps Script (GAS Multi-Tab & Hemat Baris): Setiap folder wiki yang dipublikasikan secara otomatis membuat tab lembar kerja baru ("Wiki - [NamaFolder]") di Google Sheets pemilik. Saat folder/catatan dihapus atau dicabut publikasinya (unpublish), tab sheet dan baris terkait otomatis ikut terhapus dari spreadsheet untuk menghemat kuota sel Google Sheets.',
         'Perbaikan Kontras Tinggi Tema Gelap Public Wiki Reader: Mengimplementasikan sistem isolasi CSS (Top-Specificity Shield) dan sinkronisasi kelas dokumen root (qalam-dark dark), menjamin teks judul, paragraf, daftar isi, remah roti, dan kode inline berlatar gelap tetap berteks terang tajam anti-gelap.',
         'Smart Markdown Paste di Editor WYSIWYG: Tempel teks sintaksis Markdown langsung ke editor Teks Kaya (WYSIWYG) dengan konversi otomatis menjadi format kaya tanpa merusak tata letak.',
@@ -177,7 +199,7 @@ export const APP_CHANGELOG: ChangelogItem[] = [
         'Interactive Folder Wiki Publication (Zim-Style Digital Garden): Publish entire notebooks and nested subfolders to the web via Google Sheets (GAS) as a standalone public Digital Garden.',
         'Public Wiki Reader SPA Interface: Features a left sidebar with hierarchical folder/note tree, instant in-wiki page search, breadcrumbs, and instant client-side SPA WikiLink navigation without page refreshes.',
         'Automatic Table of Contents (TOC): Scans H1-H3 headings with smooth scroll jumping and visual pulse highlight on the target block.',
-        'Client-Side Password Protection (Zero-Knowledge AES-GCM 256): Optional client-side encryption passphrase for password-gating published wiki gardens.',
+        'Client-Side Password Protection (AES-GCM 256): Optional client-side encryption passphrase for password-gating published wiki gardens.',
         'GAS Multi-Tab Engine & Automatic Resource Cleanup: Creates dedicated spreadsheet tabs ("Wiki - [FolderName]") per published notebook. Automatically deletes sheet tabs and note rows when folders/notes are deleted or unpublished to conserve Google Sheets quotas.',
         'Dark Theme High-Contrast CSS Shield for Wiki Reader: Top-specificity CSS isolation and root document class synchronization ensuring headings, paragraphs, TOC, breadcrumbs, and code spans remain crisp and legible in dark mode.',
         'Smart Markdown Paste in WYSIWYG: Intelligently converts copied raw Markdown syntax into rich formatted blocks on paste without losing structure.',

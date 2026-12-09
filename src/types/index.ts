@@ -19,6 +19,7 @@ export interface Note {
   is_deleted: boolean; // soft deleted (in trash)
   is_encrypted: boolean;
   encrypted_data?: {
+    v?: number;
     ciphertext: string;
     iv: string;
     salt: string;
@@ -159,11 +160,23 @@ export interface SyncConfig {
   };
 }
 
+export interface E2EECheckPayload {
+  ciphertext: string;
+  iv: string;
+}
+
+export interface E2EEKdfConfig {
+  alg: 'PBKDF2-SHA256';
+  iterations: number;
+}
+
 export interface E2EEConfig {
   enabled: boolean;
   is_unlocked: boolean;
   salt: string;
-  verifier_hash: string; // hash of master key to verify password
+  verifier_hash?: string; // Legacy verifier (auto-migrated to check and removed on unlock)
+  check?: E2EECheckPayload; // AES-GCM check payload ("qalam-vault-check-v2")
+  kdf?: E2EEKdfConfig;
   auto_lock_minutes?: number; // Inactivity auto-lock timeout in minutes (0 = never, default 15)
 }
 
@@ -174,9 +187,13 @@ export interface PublishConfig {
   web_app_url: string;
   author_name: string;
   auto_update_on_edit: boolean;
+  publish_token?: string;
   gas_url?: string;
+  gas_token?: string;
   cloudflare_url?: string;
+  cloudflare_token?: string;
   custom_url?: string;
+  custom_token?: string;
   github_token?: string;
   github_gist_id?: string;
 }

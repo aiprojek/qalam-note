@@ -205,6 +205,25 @@ export function cleanNoteForDb(note: Partial<Note> & { id?: string }): Note {
 }
 
 /**
+ * Removes all sensitive plaintext fields from an encrypted note before persisting to IndexedDB.
+ * Plaintext must only live in React memory while the vault is unlocked.
+ */
+export function stripEncryptedNotePlaintext(note: Note): Note {
+  if (!note.is_encrypted || !note.encrypted_data?.ciphertext || !note.encrypted_data?.iv) {
+    return note;
+  }
+  return {
+    ...note,
+    title: '',
+    body: '',
+    body_html: '',
+    tags: [],
+    attachments: [],
+    kanban_data: undefined,
+  };
+}
+
+/**
  * Sanitizes folder objects to guarantee safe insertion into IndexedDB
  */
 export function cleanFolderForDb(folder: Partial<Folder> & { id?: string }): Folder {
@@ -345,7 +364,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     enabled: false,
     is_unlocked: false,
     salt: '',
-    verifier_hash: '',
+    kdf: { alg: 'PBKDF2-SHA256', iterations: 600000 },
     auto_lock_minutes: 15,
   },
   gas: {
@@ -353,6 +372,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     web_app_url: '',
     author_name: 'Qalam User',
     auto_update_on_edit: true,
+    publish_token: '',
   },
 };
 
@@ -1985,7 +2005,7 @@ export async function alignAndDeduplicatePresetNotes(
   }
 }
 
-export const PRENOTE_CURRICULUM_VERSION = '1.8.0';
+export const PRENOTE_CURRICULUM_VERSION = '1.8.1';
 
 
 /**
@@ -2236,9 +2256,10 @@ export async function initDatabase(): Promise<void> {
       await db.settings.put({ key: 'prenote_curriculum_version', value: PRENOTE_CURRICULUM_VERSION });
     }
 
-    // Sanitize any residual third-party app occurrences in user notes
+    // Sanitize any residual third-party app occurrences in unencrypted user notes
     const allNotes = await db.notes.toArray();
     for (const note of allNotes) {
+      if (note.is_encrypted) continue;
       let needsUpdate = false;
       let newTitle = note.title;
       let newBody = note.body;
@@ -2264,6 +2285,28 @@ export async function initDatabase(): Promise<void> {
           body_html: clearBodyHtml ? undefined : note.body_html,
         });
       }
+    }
+
+    // One-time migration: strip leftover plaintext from encrypted notes in IndexedDB
+    const plaintextStrippedFlag = await db.settings.get('e2ee_plaintext_stripped_v1');
+    if (!plaintextStrippedFlag?.value) {
+      const notesForMigration = await db.notes.toArray();
+      for (const note of notesForMigration) {
+        if (note.is_encrypted && note.encrypted_data?.ciphertext && note.encrypted_data?.iv) {
+          const hasLeftoverPlaintext = Boolean(
+            note.title ||
+              note.body ||
+              note.body_html ||
+              (note.tags && note.tags.length > 0) ||
+              (note.attachments && note.attachments.length > 0) ||
+              note.kanban_data
+          );
+          if (hasLeftoverPlaintext) {
+            await db.notes.put(stripEncryptedNotePlaintext(note));
+          }
+        }
+      }
+      await db.settings.put({ key: 'e2ee_plaintext_stripped_v1', value: true });
     }
 
     // Sanitize tags
@@ -2336,11 +2379,15 @@ export async function getSettings(): Promise<AppSettings> {
 
 export async function saveSettings(settings: Partial<AppSettings>): Promise<AppSettings> {
   const current = await getSettings();
+  const mergedE2EE = { ...current.e2ee, ...(settings.e2ee || {}) };
+  if (settings.e2ee && settings.e2ee.check && !settings.e2ee.verifier_hash) {
+    delete mergedE2EE.verifier_hash;
+  }
   const updated: AppSettings = {
     ...current,
     ...settings,
     sync: { ...current.sync, ...(settings.sync || {}) },
-    e2ee: { ...current.e2ee, ...(settings.e2ee || {}) },
+    e2ee: mergedE2EE,
     gas: { ...current.gas, ...(settings.gas || {}) },
   };
   await db.settings.put({ key: 'app_settings', value: updated });

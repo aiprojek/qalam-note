@@ -40,6 +40,15 @@ export const RevisionHistoryModal: React.FC<RevisionHistoryModalProps> = ({
   }, [isOpen, note?.id]);
 
   const handleManualSnapshot = async () => {
+    if (note.is_encrypted) {
+      setStatusMsg(
+        isId
+          ? 'Riwayat versi tidak disimpan dalam bentuk plaintext untuk catatan terenkripsi E2EE.'
+          : 'Plaintext revision snapshots are disabled for E2EE-encrypted notes.'
+      );
+      setTimeout(() => setStatusMsg(null), 3000);
+      return;
+    }
     setIsSavingManual(true);
     const rev = await saveNoteRevision(note.id, note.title, note.body);
     if (rev) {

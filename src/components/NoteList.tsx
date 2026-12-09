@@ -700,7 +700,12 @@ export const NoteList: React.FC<NoteListProps> = ({
                               : 'text-slate-100'
                           }`}
                         >
-                          {note.title || t.untitled_note}
+                          {note.title ||
+                            (note.is_encrypted && !isVaultUnlocked
+                              ? language === 'id'
+                                ? '[Catatan Terenkripsi E2EE]'
+                                : '[E2EE Encrypted Note]'
+                              : t.untitled_note)}
                         </h4>
                       </div>
 

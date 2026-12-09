@@ -5,7 +5,7 @@ import type { E2EEConfig, AppLanguage } from '../../types';
 
 interface UnlockVaultModalProps {
   e2eeConfig: E2EEConfig;
-  onSuccess: () => void;
+  onSuccess: (migratedConfig?: E2EEConfig) => void;
   onClose: () => void;
   language?: AppLanguage;
 }
@@ -29,9 +29,9 @@ export const UnlockVaultModal: React.FC<UnlockVaultModalProps> = ({
     setError(null);
 
     try {
-      const ok = await unlockVault(password, e2eeConfig.salt, e2eeConfig.verifier_hash);
-      if (ok) {
-        onSuccess();
+      const res = await unlockVault(password, e2eeConfig);
+      if (res.ok) {
+        onSuccess(res.migratedConfig);
         onClose();
       } else {
         setError(

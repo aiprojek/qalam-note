@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { FileText, CheckSquare, Link2, Plus } from 'lucide-react';
-import { markdownToHtml, htmlToMarkdown, wrapTablesWithScrollContainer } from '../../utils/markdown';
+import { markdownToHtml, htmlToMarkdown, wrapTablesWithScrollContainer, sanitizeHtml } from '../../utils/markdown';
 import { searchWikiLinkSuggestions } from '../../utils/wikilinks';
 import { isMarkdownText, isValidUrl, convertMarkdownForWysiwyg } from '../../utils/smartPaste';
 import { TableControls } from './TableControls';
@@ -133,7 +133,7 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
       const initialHtml =
         html ||
         markdownToHtml(content, { theme: isLight ? 'light' : 'dark', direction: isRtl ? 'rtl' : 'ltr' });
-      editorRef.current.innerHTML = initialHtml;
+      editorRef.current.innerHTML = sanitizeHtml(initialHtml);
 
       if (isDifferentNote && editorContainerRef.current) {
         editorContainerRef.current.scrollTop = 0;
@@ -145,7 +145,7 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
     if (!editorRef.current) return;
     isUpdatingFromProps.current = true;
     const currentHtml = editorRef.current.innerHTML;
-    const convertedMarkdown = htmlToMarkdown(currentHtml);
+    const convertedMarkdown = htmlToMarkdown(currentHtml, isRtl ? 'rtl' : 'ltr');
     lastPropContentRef.current = convertedMarkdown;
     onChange(convertedMarkdown, currentHtml);
 
@@ -442,7 +442,12 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
     linkEl.className = isLight
       ? 'qalam-wikilink inline-flex items-center gap-1 font-semibold text-blue-600 hover:text-blue-800 underline decoration-blue-400 underline-offset-2 transition cursor-pointer select-none'
       : 'qalam-wikilink inline-flex items-center gap-1 font-semibold text-blue-400 hover:text-blue-300 underline decoration-blue-500/60 hover:decoration-blue-300 decoration-1 underline-offset-2 transition cursor-pointer select-none';
-    linkEl.innerHTML = `<span class="text-[11px] opacity-75">🔗</span><span>${targetTitle}</span>`;
+    const spanIcon = document.createElement('span');
+    spanIcon.className = 'text-[11px] opacity-75';
+    spanIcon.textContent = '🔗';
+    const spanTitle = document.createElement('span');
+    spanTitle.textContent = targetTitle;
+    linkEl.append(spanIcon, spanTitle);
 
     if (node && node.nodeType === Node.TEXT_NODE) {
       const text = node.textContent || '';
@@ -842,12 +847,13 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
       });
 
       // Insert the converted rich HTML
-      const inserted = document.execCommand('insertHTML', false, convertedHtml);
+      const safeConvertedHtml = sanitizeHtml(convertedHtml);
+      const inserted = document.execCommand('insertHTML', false, safeConvertedHtml);
       if (!inserted && selection && selection.rangeCount > 0) {
         const range = selection.getRangeAt(0);
         range.deleteContents();
         const temp = document.createElement('div');
-        temp.innerHTML = convertedHtml;
+        temp.innerHTML = safeConvertedHtml;
         const frag = document.createDocumentFragment();
         let lastNode: Node | null = null;
         while (temp.firstChild) {
@@ -876,7 +882,7 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
     // 5. Rich HTML with tables pasted from web: ensure responsive scroll container
     if (htmlData && htmlData.includes('<table')) {
       e.preventDefault();
-      const wrapped = wrapTablesWithScrollContainer(htmlData);
+      const wrapped = sanitizeHtml(wrapTablesWithScrollContainer(htmlData));
       document.execCommand('insertHTML', false, wrapped);
       handleInput();
       return;

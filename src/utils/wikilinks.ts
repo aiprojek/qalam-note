@@ -194,31 +194,61 @@ export function resolveAllGraphLinks(notes: Note[]): {
     connectionCounts.set(n.id, 0);
   });
 
-  validNotes.forEach((sourceNote) => {
+  // Pre-index valid notes by ID, normalized title, and clean key for fast O(1) lookups
+  const noteById = new Map<string, Note>();
+  const noteByNormTitle = new Map<string, string>();
+  const noteByKey = new Map<string, string>();
+
+  for (const n of validNotes) {
+    noteById.set(n.id, n);
+    const norm = normalizeTitle(n.title);
+    if (norm) noteByNormTitle.set(norm, n.id);
+    const key = cleanTitleKey(n.title);
+    if (key) noteByKey.set(key, n.id);
+  }
+
+  for (const sourceNote of validNotes) {
     const fullText = (sourceNote.body || '') + ' ' + (sourceNote.body_html || '');
+    if (!fullText.includes('[[')) continue;
+
     const wikiLinks = extractWikiLinks(fullText);
+    for (const wl of wikiLinks) {
+      const cleanTarget = wl.target.trim();
+      let targetId: string | undefined = undefined;
 
-    validNotes.forEach((targetNote) => {
-      if (targetNote.id === sourceNote.id) return;
+      if (noteById.has(cleanTarget)) {
+        targetId = cleanTarget;
+      } else {
+        const norm = normalizeTitle(cleanTarget);
+        if (norm && noteByNormTitle.has(norm)) {
+          targetId = noteByNormTitle.get(norm);
+        } else {
+          const key = cleanTitleKey(cleanTarget);
+          if (key && noteByKey.has(key)) {
+            targetId = noteByKey.get(key);
+          }
+        }
+      }
 
-      const backlinks = findBacklinks(targetNote, [sourceNote]);
-      const isLinked =
-        backlinks.length > 0 ||
-        wikiLinks.some((wl) => isWikiTargetMatch(wl.target, targetNote)) ||
-        (cleanTitleKey(targetNote.title).length >= 3 && fullText.toLowerCase().includes(`[[${cleanTitleKey(targetNote.title)}`)) ||
-        (targetNote.title && fullText.includes(`[[${targetNote.title}`));
+      // Fallback matching if not in strict hash maps
+      if (!targetId) {
+        const match = validNotes.find((n) => n.id !== sourceNote.id && isWikiTargetMatch(wl.target, n));
+        if (match) {
+          targetId = match.id;
+        }
+      }
 
-      if (isLinked) {
-        const linkKey = [sourceNote.id, targetNote.id].sort().join(':::');
+      if (targetId && targetId !== sourceNote.id) {
+        const linkKey = [sourceNote.id, targetId].sort().join(':::');
         if (!seenLinks.has(linkKey)) {
           seenLinks.add(linkKey);
-          links.push({ sourceId: sourceNote.id, targetId: targetNote.id });
+          links.push({ sourceId: sourceNote.id, targetId });
+          connectionCounts.set(sourceNote.id, (connectionCounts.get(sourceNote.id) || 0) + 1);
+          connectionCounts.set(targetId, (connectionCounts.get(targetId) || 0) + 1);
         }
-        connectionCounts.set(sourceNote.id, (connectionCounts.get(sourceNote.id) || 0) + 1);
-        connectionCounts.set(targetNote.id, (connectionCounts.get(targetNote.id) || 0) + 1);
       }
-    });
-  });
+    }
+  }
 
   return { links, connectionCounts };
 }

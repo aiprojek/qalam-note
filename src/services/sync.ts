@@ -19,6 +19,14 @@ import {
   encryptNotePayloadForSync,
   decryptNotePayloadFromSync,
   generateSalt,
+  stripEncryptedNotePlaintext,
+  deriveKey,
+  encryptText,
+  decryptText,
+  uint8ArrayToBase64,
+  base64ToUint8Array,
+  NEW_KDF_ITERATIONS,
+  LEGACY_KDF_ITERATIONS,
 } from './crypto';
 
 export const ENCRYPTED_NOTE_HEADER = '[Catatan Terenkripsi E2EE]';
@@ -32,6 +40,7 @@ export interface SyncStatus {
   error?: string;
   itemsUploaded: number;
   itemsDownloaded: number;
+  decryptionFailedCount?: number;
 }
 
 /**
@@ -64,7 +73,7 @@ export function serializeNoteItem(
   item: Note | Folder,
   type: 'note' | 'folder',
   folderTitle?: string,
-  e2eeData?: { ciphertext: string; iv: string; salt?: string }
+  e2eeData?: { v?: number; ciphertext: string; iv: string; salt?: string }
 ): string {
   const meta: Record<string, any> = {
     id: item.id,
@@ -95,12 +104,14 @@ export function serializeNoteItem(
     if (note.order !== undefined) meta.order = note.order;
     if (note.is_kanban) meta.is_kanban = 1;
 
-    // True Zero-Knowledge Client-Side E2EE Serialization:
+    // Client-Side E2EE Serialization:
     const activeE2EE = e2eeData || note.encrypted_data;
     if (note.is_encrypted && activeE2EE && activeE2EE.ciphertext && activeE2EE.iv) {
       meta.encryption_iv = activeE2EE.iv;
       if (activeE2EE.salt) meta.encryption_salt = activeE2EE.salt;
+      if (activeE2EE.v) meta.encryption_v = activeE2EE.v;
       meta.encrypted_data = JSON.stringify({
+        ...(activeE2EE.v ? { v: activeE2EE.v } : {}),
         ciphertext: activeE2EE.ciphertext,
         iv: activeE2EE.iv,
         salt: activeE2EE.salt || '',
@@ -164,7 +175,7 @@ export function parseSyncItem(rawContent: string): {
   meta: Record<string, string>;
   title: string;
   body: string;
-  encryptedData?: { ciphertext: string; iv: string; salt: string };
+  encryptedData?: { v?: number; ciphertext: string; iv: string; salt: string };
 } {
   const lines = rawContent.replace(/\r\n/g, '\n').split('\n');
   const metaLines: string[] = [];
@@ -222,7 +233,7 @@ export function parseSyncItem(rawContent: string): {
       body = rawBody.substring(firstNewline + 1).replace(/^\n+/, '');
     }
 
-    let encryptedData: { ciphertext: string; iv: string; salt: string } | undefined = undefined;
+    let encryptedData: { v?: number; ciphertext: string; iv: string; salt: string } | undefined = undefined;
     if (meta.encrypted_data) {
       try {
         encryptedData = JSON.parse(meta.encrypted_data);
@@ -233,7 +244,9 @@ export function parseSyncItem(rawContent: string): {
       const eIdx = rawBody.indexOf(ENCRYPTED_PAYLOAD_END);
       if (sIdx !== -1 && eIdx !== -1) {
         const cipher = rawBody.substring(sIdx + ENCRYPTED_PAYLOAD_START.length, eIdx).trim();
+        const parsedV = meta.encryption_v ? Number(meta.encryption_v) : undefined;
         encryptedData = {
+          ...(parsedV ? { v: parsedV } : {}),
           ciphertext: cipher,
           iv: meta.encryption_iv,
           salt: meta.encryption_salt || '',
@@ -308,7 +321,7 @@ export async function testCloudflareSyncConnection(
         'Content-Type': 'application/json',
         ...(cleanToken ? { 'Authorization': `Bearer ${cleanToken}`, 'x-sync-token': cleanToken } : {}),
       },
-      body: JSON.stringify({ action: 'sync_test', token: cleanToken || undefined }),
+      body: JSON.stringify({ action: 'sync_test' }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -355,7 +368,7 @@ export async function testCustomSyncConnection(
         'Content-Type': 'application/json',
         ...(cleanToken ? { 'Authorization': `Bearer ${cleanToken}`, 'x-sync-token': cleanToken } : {}),
       },
-      body: JSON.stringify({ action: 'sync_test', token: cleanToken || undefined }),
+      body: JSON.stringify({ action: 'sync_test' }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -841,6 +854,15 @@ async function deleteWebDAVFile(url: string, authHeader: string): Promise<void> 
 }
 
 let isGlobalSyncActive = false;
+let isKdfUpgradeBlockingSync = false;
+
+export function setSyncBlockedByKdfUpgrade(blocked: boolean): void {
+  isKdfUpgradeBlockingSync = blocked;
+}
+
+export function isSyncBlockedByKdfUpgrade(): boolean {
+  return isKdfUpgradeBlockingSync;
+}
 
 /**
  * Main Two-Way Synchronisation Execution (Bi-directional Sync for Dropbox & WebDAV)
@@ -860,7 +882,17 @@ export async function executeSync(
     message: isId ? 'Memulai sinkronisasi...' : 'Starting synchronization...',
     itemsUploaded: 0,
     itemsDownloaded: 0,
+    decryptionFailedCount: 0,
   };
+
+  if (isKdfUpgradeBlockingSync) {
+    status.inProgress = false;
+    status.message = isId
+      ? 'Sinkronisasi ditunda selama peningkatan keamanan kunci berlangsung...'
+      : 'Sync is paused while key security upgrade is in progress...';
+    if (onProgress) onProgress(status);
+    return status;
+  }
 
   if (isGlobalSyncActive) {
     status.inProgress = false;
@@ -1000,7 +1032,6 @@ export async function executeSync(
           },
           body: JSON.stringify({
             action,
-            token: cfToken || undefined,
             ...payloadExtra,
           }),
         });
@@ -1056,7 +1087,6 @@ export async function executeSync(
           },
           body: JSON.stringify({
             action,
-            token: srvToken || undefined,
             ...payloadExtra,
           }),
         });
@@ -1150,6 +1180,7 @@ export async function executeSync(
     const syncErrors: string[] = [];
     let downloadedCount = 0;
     let uploadedCount = 0;
+    let decryptionFailedCount = 0;
 
     // =========================================================================
     // STEP 3: UPLOAD LOCAL ITEMS & RECOGNIZE REMOTE DELETIONS (SYNC PROTOCOL)
@@ -1257,23 +1288,34 @@ export async function executeSync(
         try {
           const parentFolder = localFolders.find((f) => f.id === note.folder_id);
           let e2eeDataToUpload = note.encrypted_data;
+          let noteToSerialize = note;
 
           if (note.is_encrypted) {
-            const masterKey = getSessionMasterKey();
-            if (isVaultUnlocked() && masterKey) {
-              const currentSettings = await db.settings.get('app_settings');
-              const salt = currentSettings?.value?.e2ee?.salt || generateSalt();
-              const freshEnc = await encryptNotePayloadForSync(note, salt, masterKey);
-              e2eeDataToUpload = freshEnc;
-              note.encrypted_data = freshEnc;
-              await db.notes.update(note.id, { encrypted_data: freshEnc });
-            } else if (!e2eeDataToUpload) {
-              console.warn(`Skipping note "${note.id}" upload: Vault is locked and no ciphertext exists.`);
-              continue;
+            if (e2eeDataToUpload?.ciphertext && e2eeDataToUpload?.iv) {
+              // Encrypted DB rows strip plaintext; reuse the pre-encrypted ciphertext bound to note.id & note.updated_time
+            } else {
+              const masterKey = getSessionMasterKey();
+              if (isVaultUnlocked() && masterKey) {
+                const currentSettings = await db.settings.get('app_settings');
+                const salt = currentSettings?.value?.e2ee?.salt || generateSalt();
+                const safeUpdatedTime = note.updated_time && note.updated_time > 0 ? note.updated_time : Date.now();
+                noteToSerialize = { ...note, updated_time: safeUpdatedTime };
+                const freshEnc = await encryptNotePayloadForSync(noteToSerialize, salt, masterKey);
+                e2eeDataToUpload = freshEnc;
+                await db.notes.put(
+                  stripEncryptedNotePlaintext({
+                    ...noteToSerialize,
+                    encrypted_data: freshEnc,
+                  })
+                );
+              } else {
+                console.warn(`Skipping note "${note.id}" upload: Vault is locked and no ciphertext exists.`);
+                continue;
+              }
             }
           }
 
-          const content = serializeNoteItem(note, 'note', parentFolder?.title, e2eeDataToUpload);
+          const content = serializeNoteItem(noteToSerialize, 'note', parentFolder?.title, e2eeDataToUpload);
           await uploadRemote(`${note.id}.md`, content);
           uploadedCount++;
           await db.notes.update(note.id, { sync_time: Date.now(), sync_status: 'synced' });
@@ -1595,36 +1637,41 @@ export async function executeSync(
           ? parsed.meta.tags.split(',').map((t) => t.trim()).filter(Boolean)
           : (localNote?.tags || []);
         let finalIsKanban = parsed.meta.is_kanban === '1';
-        let finalKanbanData = parsed.meta.kanban_data ? JSON.parse(parsed.meta.kanban_data) : undefined;
+        let finalKanbanData = undefined;
+        if (parsed.meta.kanban_data) {
+          try {
+            finalKanbanData = JSON.parse(parsed.meta.kanban_data);
+          } catch (kErr) {
+            console.warn(`[Sync] Malformed kanban_data in remote note ${noteId}:`, kErr);
+          }
+        }
+        const remoteUpdatedTime = parseSyncTimestamp(parsed.meta.updated_time);
+        const isRemoteEncrypted = parsed.meta.is_encrypted === '1';
 
-        if (parsed.meta.is_encrypted === '1' && encryptedDataParsed?.ciphertext && encryptedDataParsed?.iv) {
+        if (isRemoteEncrypted && encryptedDataParsed?.ciphertext && encryptedDataParsed?.iv) {
           const masterKey = getSessionMasterKey();
           if (isVaultUnlocked() && masterKey) {
             try {
               const decrypted = await decryptNotePayloadFromSync(
-                encryptedDataParsed.ciphertext,
-                encryptedDataParsed.iv,
+                encryptedDataParsed,
+                { id: noteId, updated_time: remoteUpdatedTime },
                 masterKey
               );
-              finalTitle = decrypted.title || (isId ? 'Catatan Tanpa Judul' : 'Untitled Note');
-              finalBody = decrypted.body || '';
-              if (decrypted.tags) finalTags = decrypted.tags;
-              if (decrypted.attachments) finalAttachments = decrypted.attachments;
               if (decrypted.is_kanban !== undefined) finalIsKanban = decrypted.is_kanban;
-              if (decrypted.kanban_data) finalKanbanData = decrypted.kanban_data;
             } catch (decErr) {
               console.warn(`Could not decrypt remote note ${noteId} with session key:`, decErr);
-              finalTitle = isId ? '[Catatan Terenkripsi E2EE]' : '[E2EE Encrypted Note]';
-              finalBody = '';
+              decryptionFailedCount++;
             }
-          } else {
-            // Vault locked on this device
-            finalTitle = isId ? '[Catatan Terenkripsi E2EE]' : '[E2EE Encrypted Note]';
-            finalBody = '';
           }
+          // Never store plaintext for encrypted notes in IndexedDB
+          finalTitle = '';
+          finalBody = '';
+          finalTags = [];
+          finalAttachments = [];
+          finalKanbanData = undefined;
         }
 
-        const remoteNote: Note = cleanNoteForDb({
+        const rawRemoteNote: Note = cleanNoteForDb({
           id: noteId,
           folder_id: targetFolderId,
           title: finalTitle,
@@ -1640,12 +1687,12 @@ export async function executeSync(
           text_direction:
             (parsed.meta.text_direction as any) || (parsed.meta.is_rtl === '1' ? 'rtl' : 'ltr'),
           is_deleted: parsed.meta.is_deleted === '1',
-          is_encrypted: parsed.meta.is_encrypted === '1',
+          is_encrypted: isRemoteEncrypted,
           encrypted_data: encryptedDataParsed || localNote?.encrypted_data,
           published_info: publishedInfoParsed || localNote?.published_info,
           attachments: finalAttachments,
           created_time: parseSyncTimestamp(parsed.meta.created_time),
-          updated_time: parseSyncTimestamp(parsed.meta.updated_time),
+          updated_time: remoteUpdatedTime,
           sync_time: Date.now(),
           sync_status: 'synced',
           order: Number(parsed.meta.order || 0),
@@ -1653,6 +1700,9 @@ export async function executeSync(
           kanban_data: finalKanbanData,
           kanban_status: (parsed.meta.kanban_status as any) || undefined,
         });
+        const remoteNote: Note = rawRemoteNote.is_encrypted
+          ? stripEncryptedNotePlaintext(rawRemoteNote)
+          : rawRemoteNote;
 
         if (!localNote) {
           // Brand new note from remote storage
@@ -1688,13 +1738,16 @@ export async function executeSync(
                 sync_status: 'synced',
               });
             } else {
-              const mergedNote = cleanNoteForDb({
+              const rawMerged = cleanNoteForDb({
                 ...localNote,
                 ...remoteNote,
                 folder_id: targetFolderId,
                 sync_time: Date.now(),
                 sync_status: 'synced',
               });
+              const mergedNote = rawMerged.is_encrypted
+                ? stripEncryptedNotePlaintext(rawMerged)
+                : rawMerged;
               await db.notes.put(mergedNote);
               localNotesMap.set(mergedNote.id, mergedNote);
             }
@@ -1738,6 +1791,7 @@ export async function executeSync(
     // Step 6: Finalize sync status
     status.itemsDownloaded = downloadedCount;
     status.itemsUploaded = uploadedCount;
+    status.decryptionFailedCount = decryptionFailedCount;
     status.inProgress = false;
     status.lastSync = Date.now();
 
@@ -1746,6 +1800,10 @@ export async function executeSync(
       status.message = isId
         ? `Sinkronisasi selesai dengan ${syncErrors.length} kendala: ${syncErrors[0]}`
         : `Sync completed with ${syncErrors.length} issue(s): ${syncErrors[0]}`;
+    } else if (decryptionFailedCount > 0) {
+      status.message = isId
+        ? `Sinkronisasi selesai, tetapi ${decryptionFailedCount} catatan gagal didekripsi.`
+        : `Sync completed, but ${decryptionFailedCount} note(s) failed to decrypt.`;
     } else if (downloadedCount > 0 || uploadedCount > 0) {
       status.message = isId
         ? `Sinkronisasi berhasil! ${uploadedCount} data diunggah, ${downloadedCount} data diunduh.`
@@ -1783,10 +1841,15 @@ export async function executeSync(
 }
 
 /**
- * Export all data as standard JSON backup
+ * Export all data as standard JSON backup (encrypted notes preserve ciphertext without plaintext)
  */
 export async function exportAllData(): Promise<string> {
-  const notes = await db.notes.toArray();
+  const rawNotes = await db.notes.toArray();
+  const notes = rawNotes.map((n) =>
+    n.is_encrypted && n.encrypted_data?.ciphertext && n.encrypted_data?.iv
+      ? stripEncryptedNotePlaintext(n)
+      : n
+  );
   const folders = await db.folders.toArray();
   const tags = await db.tags.toArray();
 
@@ -1803,7 +1866,7 @@ export async function exportAllData(): Promise<string> {
 }
 
 /**
- * Import data from JSON backup
+ * Import data from JSON backup (ensuring encrypted notes never persist plaintext into IndexedDB)
  */
 export async function importData(jsonString: string): Promise<{ notesImported: number; foldersImported: number }> {
   const data = JSON.parse(jsonString);
@@ -1821,13 +1884,27 @@ export async function importData(jsonString: string): Promise<{ notesImported: n
   }
 
   if (Array.isArray(data.notes)) {
-    for (const n of data.notes) {
-      const exists = await db.notes.get(n.id);
+    const currentSettings = await db.settings.get('app_settings');
+    const e2eeSalt = currentSettings?.value?.e2ee?.salt || '';
+    const masterKey = getSessionMasterKey();
+
+    for (const rawNote of data.notes) {
+      let noteToSave = cleanNoteForDb(rawNote);
+      if (noteToSave.is_encrypted) {
+        if (noteToSave.encrypted_data?.ciphertext && noteToSave.encrypted_data?.iv) {
+          noteToSave = stripEncryptedNotePlaintext(noteToSave);
+        } else if (isVaultUnlocked() && masterKey && e2eeSalt) {
+          const enc = await encryptNotePayloadForSync(noteToSave, e2eeSalt, masterKey);
+          noteToSave = stripEncryptedNotePlaintext({ ...noteToSave, encrypted_data: enc });
+        }
+      }
+
+      const exists = await db.notes.get(noteToSave.id);
       if (!exists) {
-        await db.notes.add(n);
+        await db.notes.add(noteToSave);
         notesCount++;
       } else {
-        await db.notes.put(n);
+        await db.notes.put(noteToSave);
         notesCount++;
       }
     }
@@ -1846,10 +1923,13 @@ export async function importData(jsonString: string): Promise<{ notesImported: n
 }
 
 /**
- * Pairing Code Structure & Multi-Device Sync Helpers
+ * Pairing Code Structure & Multi-Device Encrypted Pairing Helpers (QLMSYNC2_...)
  */
+export const PAIRING_MAX_AGE_MS = 10 * 60 * 1000;
+const PAIRING_AAD = 'qalam-pairing-v2';
+
 export interface SyncPairingPayload {
-  v: 1;
+  v: 2;
   target: 'webdav' | 'dropbox' | 'cloudflare' | 'custom';
   ts: number;
   webdav?: {
@@ -1880,38 +1960,103 @@ export interface SyncPairingPayload {
     web_app_url: string;
     author_name?: string;
     auto_update_on_edit?: boolean;
+    publish_token?: string;
   };
   e2ee?: {
     enabled: boolean;
     salt: string;
-    verifier_hash: string;
+    check: {
+      ciphertext: string;
+      iv: string;
+    };
+    kdf: {
+      alg: 'PBKDF2-SHA256';
+      iterations: number;
+    };
     auto_lock_minutes?: number;
   };
 }
 
+interface EncryptedPairingEnvelope {
+  v: 2;
+  salt: string;
+  kdf: {
+    alg: 'PBKDF2-SHA256';
+    iterations: number;
+  };
+  iv: string;
+  ct: string;
+}
+
 export type ParsedPairingResult = SyncConfig & { gas?: GASConfig; e2ee?: E2EEConfig };
 
-export function generateSyncPairingCode(
+export class PairingError extends Error {
+  code: 'INVALID_FORMAT' | 'INVALID_PIN' | 'EXPIRED';
+  constructor(code: 'INVALID_FORMAT' | 'INVALID_PIN' | 'EXPIRED', message: string) {
+    super(message);
+    this.name = 'PairingError';
+    this.code = code;
+  }
+}
+
+export function generatePairingPin(): string {
+  const webCrypto = globalThis.crypto;
+  if (!webCrypto?.getRandomValues) {
+    throw new Error('Web Crypto CSPRNG is required for pairing PIN generation.');
+  }
+  const buf = new Uint32Array(1);
+  const maxValid = 4294000000; // Multiple of 1,000,000 for unbiased modulo
+  while (true) {
+    webCrypto.getRandomValues(buf);
+    if (buf[0] < maxValid) {
+      return String(buf[0] % 1000000).padStart(6, '0');
+    }
+  }
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  return uint8ArrayToBase64(bytes)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
+function fromBase64Url(b64u: string): Uint8Array {
+  let b64 = b64u.replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4 !== 0) {
+    b64 += '=';
+  }
+  return base64ToUint8Array(b64);
+}
+
+export async function generateSyncPairingCode(
   syncConfig: SyncConfig,
   gasConfig?: GASConfig,
   e2eeConfig?: E2EEConfig
-): string {
+): Promise<{ code: string; pin: string; expiresAt: number }> {
   if (syncConfig.target === 'disabled') {
     throw new Error('Target sinkronisasi belum dipilih (masih Nonaktif).');
   }
 
+  const now = Date.now();
   const payload: SyncPairingPayload = {
-    v: 1,
+    v: 2,
     target: syncConfig.target,
-    ts: Date.now(),
+    ts: now,
     auto_sync_interval: syncConfig.auto_sync_interval || 15,
   };
 
-  if (e2eeConfig && e2eeConfig.enabled && e2eeConfig.salt && e2eeConfig.verifier_hash) {
+  if (e2eeConfig && e2eeConfig.enabled && e2eeConfig.salt) {
+    if (!e2eeConfig.check?.ciphertext || !e2eeConfig.check?.iv) {
+      throw new Error(
+        'Brankas E2EE masih menggunakan format verifier lama. Silakan buka kunci brankas Anda sekali terlebih dahulu agar termigrasi sebelum membuat kode pairing.'
+      );
+    }
     payload.e2ee = {
       enabled: true,
       salt: e2eeConfig.salt,
-      verifier_hash: e2eeConfig.verifier_hash,
+      check: e2eeConfig.check,
+      kdf: e2eeConfig.kdf || { alg: 'PBKDF2-SHA256', iterations: LEGACY_KDF_ITERATIONS },
       auto_lock_minutes: e2eeConfig.auto_lock_minutes ?? 15,
     };
   }
@@ -1921,6 +2066,7 @@ export function generateSyncPairingCode(
       web_app_url: gasConfig.web_app_url.trim(),
       author_name: gasConfig.author_name || 'Anonymous',
       auto_update_on_edit: gasConfig.auto_update_on_edit !== false,
+      ...(gasConfig.publish_token ? { publish_token: gasConfig.publish_token.trim() } : {}),
     };
   }
 
@@ -1965,152 +2111,194 @@ export function generateSyncPairingCode(
     };
   }
 
-  const jsonStr = JSON.stringify(payload);
-  const utf8Bytes = new TextEncoder().encode(jsonStr);
-  let binary = '';
-  for (let i = 0; i < utf8Bytes.length; i++) {
-    binary += String.fromCharCode(utf8Bytes[i]);
-  }
-  const base64 = btoa(binary)
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
+  const pin = generatePairingPin();
+  const pairingSalt = generateSalt();
+  const pairingKey = await deriveKey(pin, base64ToUint8Array(pairingSalt), NEW_KDF_ITERATIONS);
+  const { ciphertext, iv } = await encryptText(JSON.stringify(payload), pairingKey, PAIRING_AAD);
 
-  return `QLMSYNC1_${base64}`;
+  const envelope: EncryptedPairingEnvelope = {
+    v: 2,
+    salt: pairingSalt,
+    kdf: { alg: 'PBKDF2-SHA256', iterations: NEW_KDF_ITERATIONS },
+    iv,
+    ct: ciphertext,
+  };
+
+  const envelopeBytes = new TextEncoder().encode(JSON.stringify(envelope));
+  return {
+    code: `QLMSYNC2_${toBase64Url(envelopeBytes)}`,
+    pin,
+    expiresAt: now + PAIRING_MAX_AGE_MS,
+  };
 }
 
-export function parseSyncPairingCode(code: string): ParsedPairingResult | null {
+export async function parseSyncPairingCode(
+  code: string,
+  pin: string
+): Promise<ParsedPairingResult> {
+  const clean = (code || '').trim();
+  const cleanPin = (pin || '').trim();
+
+  if (!clean.startsWith('QLMSYNC2_')) {
+    throw new PairingError(
+      'INVALID_FORMAT',
+      'Kode pairing tidak valid atau masih memakai format lama tidak terenkripsi. Gunakan kode terenkripsi QLMSYNC2_.'
+    );
+  }
+  if (!/^\d{6}$/.test(cleanPin)) {
+    throw new PairingError('INVALID_PIN', 'PIN harus terdiri dari 6 digit angka.');
+  }
+
+  let envelope: EncryptedPairingEnvelope;
   try {
-    const clean = code.trim();
-    if (!clean.startsWith('QLMSYNC1_')) {
-      return null;
+    const rawBytes = fromBase64Url(clean.slice('QLMSYNC2_'.length));
+    envelope = JSON.parse(new TextDecoder().decode(rawBytes)) as EncryptedPairingEnvelope;
+    if (
+      envelope?.v !== 2 ||
+      !envelope.salt ||
+      !envelope.iv ||
+      !envelope.ct
+    ) {
+      throw new Error('Bad envelope');
     }
-    let base64 = clean.slice('QLMSYNC1_'.length)
-      .replace(/-/g, '+')
-      .replace(/_/g, '/');
-    while (base64.length % 4 !== 0) {
-      base64 += '=';
-    }
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    const jsonStr = new TextDecoder().decode(bytes);
-    const payload = JSON.parse(jsonStr) as SyncPairingPayload;
+  } catch {
+    throw new PairingError('INVALID_FORMAT', 'Format kode pairing QLMSYNC2_ rusak atau tidak lengkap.');
+  }
 
-    if (payload.v !== 1) return null;
+  let payload: SyncPairingPayload;
+  try {
+    const iterations = envelope.kdf?.iterations || NEW_KDF_ITERATIONS;
+    const pairingKey = await deriveKey(cleanPin, base64ToUint8Array(envelope.salt), iterations);
+    const decryptedJson = await decryptText(envelope.ct, envelope.iv, pairingKey, PAIRING_AAD);
+    payload = JSON.parse(decryptedJson) as SyncPairingPayload;
+  } catch {
+    throw new PairingError('INVALID_PIN', 'PIN 6 digit salah atau kode pairing tidak dapat didekripsi.');
+  }
 
-    const gasConfig: GASConfig | undefined = payload.gas && payload.gas.web_app_url
+  if (!payload || payload.v !== 2 || typeof payload.ts !== 'number') {
+    throw new PairingError('INVALID_FORMAT', 'Isi kode pairing tidak valid.');
+  }
+
+  const ageMs = Date.now() - payload.ts;
+  if (ageMs > PAIRING_MAX_AGE_MS || payload.ts > Date.now() + 60000) {
+    throw new PairingError(
+      'EXPIRED',
+      'Kode pairing telah kedaluwarsa (lebih dari 10 menit). Buat kode baru di perangkat pertama.'
+    );
+  }
+
+  const gasConfig: GASConfig | undefined =
+    payload.gas && payload.gas.web_app_url
       ? {
           web_app_url: payload.gas.web_app_url,
           author_name: payload.gas.author_name || 'Anonymous',
           auto_update_on_edit: payload.gas.auto_update_on_edit !== false,
+          ...(payload.gas.publish_token ? { publish_token: payload.gas.publish_token } : {}),
         }
       : undefined;
 
-    const e2eeConfig: E2EEConfig | undefined = payload.e2ee && payload.e2ee.enabled
+  const e2eeConfig: E2EEConfig | undefined =
+    payload.e2ee && payload.e2ee.enabled && payload.e2ee.check?.ciphertext && payload.e2ee.check?.iv
       ? {
           enabled: true,
           is_unlocked: false,
           salt: payload.e2ee.salt,
-          verifier_hash: payload.e2ee.verifier_hash,
+          check: payload.e2ee.check,
+          kdf: payload.e2ee.kdf || { alg: 'PBKDF2-SHA256', iterations: LEGACY_KDF_ITERATIONS },
           auto_lock_minutes: payload.e2ee.auto_lock_minutes ?? 15,
         }
       : undefined;
 
-    const defaultWebdav = {
-      url: 'https://webdav.nextcloud.com/remote.php/webdav/qalam/',
-      username: '',
-      password: '',
-      path: '/qalam',
-      cors_proxy: true,
-    };
-    const defaultDropbox = {
-      app_key: '',
-      access_token: '',
-      refresh_token: '',
-      path: '/QalamNote',
-    };
-    const defaultCloudflare = {
-      url: '',
-      token: '',
-    };
-    const defaultCustom = {
-      url: '',
-      token: '',
-    };
+  const defaultWebdav = {
+    url: 'https://webdav.nextcloud.com/remote.php/webdav/qalam/',
+    username: '',
+    password: '',
+    path: '/qalam',
+    cors_proxy: true,
+  };
+  const defaultDropbox = {
+    app_key: '',
+    access_token: '',
+    refresh_token: '',
+    path: '/QalamNote',
+  };
+  const defaultCloudflare = {
+    url: '',
+    token: '',
+  };
+  const defaultCustom = {
+    url: '',
+    token: '',
+  };
 
-    if (payload.target === 'webdav' && payload.webdav) {
-      return {
-        target: 'webdav',
-        auto_sync_interval: payload.auto_sync_interval || 15,
-        last_sync_time: 0,
-        gas: gasConfig,
-        e2ee: e2eeConfig,
-        webdav: {
-          url: payload.webdav.url,
-          username: payload.webdav.username || '',
-          password: payload.webdav.password || '',
-          path: payload.webdav.path || '/qalam',
-          cors_proxy: payload.webdav.cors_proxy !== false,
-        },
-        dropbox: defaultDropbox,
-        cloudflare: defaultCloudflare,
-        custom: defaultCustom,
-      };
-    } else if (payload.target === 'dropbox' && payload.dropbox) {
-      return {
-        target: 'dropbox',
-        auto_sync_interval: payload.auto_sync_interval || 15,
-        last_sync_time: 0,
-        gas: gasConfig,
-        e2ee: e2eeConfig,
-        webdav: defaultWebdav,
-        dropbox: {
-          app_key: payload.dropbox.app_key || '',
-          access_token: payload.dropbox.access_token,
-          refresh_token: payload.dropbox.refresh_token || '',
-          account_name: payload.dropbox.account_name || '',
-          account_email: payload.dropbox.account_email || '',
-          path: payload.dropbox.path || '/QalamNote',
-        },
-        cloudflare: defaultCloudflare,
-        custom: defaultCustom,
-      };
-    } else if (payload.target === 'cloudflare' && payload.cloudflare) {
-      return {
-        target: 'cloudflare',
-        auto_sync_interval: payload.auto_sync_interval || 15,
-        last_sync_time: 0,
-        gas: gasConfig,
-        e2ee: e2eeConfig,
-        webdav: defaultWebdav,
-        dropbox: defaultDropbox,
-        cloudflare: {
-          url: payload.cloudflare.url,
-          token: payload.cloudflare.token || '',
-        },
-        custom: defaultCustom,
-      };
-    } else if (payload.target === 'custom' && payload.custom) {
-      return {
-        target: 'custom',
-        auto_sync_interval: payload.auto_sync_interval || 15,
-        last_sync_time: 0,
-        gas: gasConfig,
-        e2ee: e2eeConfig,
-        webdav: defaultWebdav,
-        dropbox: defaultDropbox,
-        cloudflare: defaultCloudflare,
-        custom: {
-          url: payload.custom.url,
-          token: payload.custom.token || '',
-        },
-      };
-    }
-    return null;
-  } catch {
-    return null;
+  if (payload.target === 'webdav' && payload.webdav) {
+    return {
+      target: 'webdav',
+      auto_sync_interval: payload.auto_sync_interval || 15,
+      last_sync_time: 0,
+      gas: gasConfig,
+      e2ee: e2eeConfig,
+      webdav: {
+        url: payload.webdav.url,
+        username: payload.webdav.username || '',
+        password: payload.webdav.password || '',
+        path: payload.webdav.path || '/qalam',
+        cors_proxy: payload.webdav.cors_proxy !== false,
+      },
+      dropbox: defaultDropbox,
+      cloudflare: defaultCloudflare,
+      custom: defaultCustom,
+    };
+  } else if (payload.target === 'dropbox' && payload.dropbox) {
+    return {
+      target: 'dropbox',
+      auto_sync_interval: payload.auto_sync_interval || 15,
+      last_sync_time: 0,
+      gas: gasConfig,
+      e2ee: e2eeConfig,
+      webdav: defaultWebdav,
+      dropbox: {
+        app_key: payload.dropbox.app_key || '',
+        access_token: payload.dropbox.access_token,
+        refresh_token: payload.dropbox.refresh_token || '',
+        account_name: payload.dropbox.account_name || '',
+        account_email: payload.dropbox.account_email || '',
+        path: payload.dropbox.path || '/QalamNote',
+      },
+      cloudflare: defaultCloudflare,
+      custom: defaultCustom,
+    };
+  } else if (payload.target === 'cloudflare' && payload.cloudflare) {
+    return {
+      target: 'cloudflare',
+      auto_sync_interval: payload.auto_sync_interval || 15,
+      last_sync_time: 0,
+      gas: gasConfig,
+      e2ee: e2eeConfig,
+      webdav: defaultWebdav,
+      dropbox: defaultDropbox,
+      cloudflare: {
+        url: payload.cloudflare.url,
+        token: payload.cloudflare.token || '',
+      },
+      custom: defaultCustom,
+    };
+  } else if (payload.target === 'custom' && payload.custom) {
+    return {
+      target: 'custom',
+      auto_sync_interval: payload.auto_sync_interval || 15,
+      last_sync_time: 0,
+      gas: gasConfig,
+      e2ee: e2eeConfig,
+      webdav: defaultWebdav,
+      dropbox: defaultDropbox,
+      cloudflare: defaultCloudflare,
+      custom: {
+        url: payload.custom.url,
+        token: payload.custom.token || '',
+      },
+    };
   }
+
+  throw new PairingError('INVALID_FORMAT', 'Target sinkronisasi pada kode pairing tidak dikenali.');
 }

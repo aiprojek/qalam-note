@@ -117,7 +117,7 @@ export function exportNoteToHtml(note: Note, folderTitle: string = 'Qalam Note')
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${escapeHtml(note.title || 'Catatan Qalam')}</title>
   <!-- Tailwind CSS Engine for Browser -->
-  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4" crossorigin="anonymous"></script>
   <!-- KaTeX Math Engine Stylesheet -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" crossorigin="anonymous" />
   <style>
@@ -335,7 +335,7 @@ export function exportNoteToHtml(note: Note, folderTitle: string = 'Qalam Note')
       ${htmlBody}
     </div>
     <div class="footer">
-      Diterbitkan dari <a href="https://qalam-note.aiprojek01.my.id/" target="_blank">Qalam Note</a>
+      Diterbitkan dari <a href="https://qalam-note.aiprojek01.my.id/" target="_blank" rel="noopener noreferrer">Qalam Note</a>
     </div>
   </div>
 </body>
@@ -2157,7 +2157,7 @@ export function exportNoteToPrint(note: Note, folderTitle: string = 'Qalam Note'
     ${htmlBody}
   </div>
   <div class="print-footer">
-    Diterbitkan dari <a href="https://qalam-note.aiprojek01.my.id/" target="_blank">Qalam Note</a>
+    Diterbitkan dari <a href="https://qalam-note.aiprojek01.my.id/" target="_blank" rel="noopener noreferrer">Qalam Note</a>
   </div>
 </body>
 </html>`;
@@ -2258,7 +2258,7 @@ export async function exportFolderToZip(
   <p style="font-size: 12px; color: #64748b;">Folder: ${escapeHtml(folderTitle)} | Diperbarui: ${new Date(note.updated_time).toLocaleString()}</p>
   <div>${htmlBody}</div>
   <div class="footer">
-    Diterbitkan dari <a href="https://qalam-note.aiprojek01.my.id/" target="_blank">Qalam Note</a>
+    Diterbitkan dari <a href="https://qalam-note.aiprojek01.my.id/" target="_blank" rel="noopener noreferrer">Qalam Note</a>
   </div>
 </body>
 </html>`;

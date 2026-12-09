@@ -530,6 +530,25 @@ html.light .bg-black\/80 {
   unicode-bidi: isolate;
 }
 
+.direction-rtl {
+  direction: rtl;
+  text-align: right;
+  unicode-bidi: isolate;
+}
+
+.direction-ltr {
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+}
+
+.qalam-todo-item[data-indent="1"] { margin-left: 1.5rem; }
+.qalam-todo-item[data-indent="2"] { margin-left: 3rem; }
+.qalam-todo-item[data-indent="3"] { margin-left: 4.5rem; }
+.qalam-todo-item[data-indent="4"] { margin-left: 6rem; }
+.qalam-todo-item[data-indent="5"] { margin-left: 7.5rem; }
+.qalam-todo-item[data-indent="6"] { margin-left: 9rem; }
+
 /* WYSIWYG Editor & Markdown Live Preview Typography & List Reset Fixes */
 [contenteditable] ul,
 [contenteditable="true"] ul,
@@ -727,7 +746,7 @@ html.light .bg-black\/80 {
   background: #1e293b !important;
   border: 1px solid #334155 !important;
   padding: 0.5rem 0.75rem;
-  text-align: left !important;
+  text-align: left;
   font-weight: 600 !important;
   font-size: 0.85rem !important;
   color: #e2e8f0 !important;
@@ -748,6 +767,27 @@ html.light .bg-black\/80 {
   min-width: 70px;
   word-break: normal;
   white-space: normal;
+}
+
+.qalam-markdown-preview th[data-align="left"],
+.qalam-markdown-preview td[data-align="left"],
+[contenteditable="true"] th[data-align="left"],
+[contenteditable="true"] td[data-align="left"] {
+  text-align: left !important;
+}
+
+.qalam-markdown-preview th[data-align="center"],
+.qalam-markdown-preview td[data-align="center"],
+[contenteditable="true"] th[data-align="center"],
+[contenteditable="true"] td[data-align="center"] {
+  text-align: center !important;
+}
+
+.qalam-markdown-preview th[data-align="right"],
+.qalam-markdown-preview td[data-align="right"],
+[contenteditable="true"] th[data-align="right"],
+[contenteditable="true"] td[data-align="right"] {
+  text-align: right !important;
 }
 
 /* Horizontal Rule */
@@ -1359,5 +1399,19 @@ html.qalam-light .qalam-dark-reader .qalam-markdown-preview hr,
   border: none !important;
   border-top: 1px solid #334155 !important;
   margin: 2rem 0 !important;
+}
+
+/* Table density and width semantic attributes */
+table[data-table-width="full"] {
+  width: 100% !important;
+  table-layout: fixed !important;
+}
+table[data-density="compact"] th,
+table[data-density="compact"] td {
+  padding: 0.25rem 0.5rem !important;
+}
+table[data-density="spacious"] th,
+table[data-density="spacious"] td {
+  padding: 0.85rem 1.25rem !important;
 }
 

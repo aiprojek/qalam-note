@@ -493,7 +493,7 @@ export async function migrateAllNotesInlineAttachments(
 
     for (let i = 0; i < allNotes.length; i++) {
       const note = allNotes[i];
-      if (note.body && note.body.includes('data:')) {
+      if (!note.is_encrypted && note.body && note.body.includes('data:')) {
         const res = await migrateNoteInlineAttachments(note);
         if (res.updated) {
           migratedNotesCount++;

@@ -39,8 +39,10 @@ import {
   Keyboard,
   Zap,
   FileSpreadsheet,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
-import type { AppSettings, DateFormatOption, TimeFormatOption, AppLanguage, SyncConfig, PublishProviderType } from '../../types';
+import type { AppSettings, DateFormatOption, TimeFormatOption, AppLanguage, SyncConfig, PublishProviderType, E2EEConfig, Note } from '../../types';
 import { PUBLISH_PROVIDERS } from '../../services/publishBackends';
 import {
   testWebDAVConnection,
@@ -53,8 +55,18 @@ import {
   exchangeDropboxCodeForToken,
   generateSyncPairingCode,
   parseSyncPairingCode,
+  PairingError,
+  setSyncBlockedByKdfUpgrade,
 } from '../../services/sync';
-import { setupMasterPassword, unlockVault, lockVault } from '../../services/crypto';
+import {
+  setupMasterPassword,
+  unlockVault,
+  lockVault,
+  upgradeVaultKdf,
+  NEW_KDF_ITERATIONS,
+  LEGACY_KDF_ITERATIONS,
+  type KdfUpgradeProgress,
+} from '../../services/crypto';
 import { getT, formatDate, formatTime, formatDateTime } from '../../utils/i18n';
 import { QalamIcon } from '../icons/QalamIcon';
 import { updatePresetNotesLanguage, restoreAllPresetNotes, db } from '../../db';
@@ -87,6 +99,7 @@ interface SettingsModalProps {
   syncMessage?: string;
   onRefreshData?: () => Promise<void>;
   onExportObsidianVault?: () => Promise<void> | void;
+  onKdfUpgradeComplete?: (newE2EE: E2EEConfig, decryptedNotes: Note[]) => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -103,6 +116,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   syncMessage = '',
   onRefreshData,
   onExportObsidianVault,
+  onKdfUpgradeComplete,
 }) => {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [formSettings, setFormSettings] = useState<AppSettings>(JSON.parse(JSON.stringify(settings)));
@@ -135,16 +149,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [customAppKey, setCustomAppKey] = useState(formSettings.sync.dropbox.app_key || '');
   const [showManualGuide, setShowManualGuide] = useState(false);
 
-  // Sync Pairing Code states
+  // Sync Pairing Code states (QLMSYNC2_ PIN-encrypted)
   const [pairingCodeOutput, setPairingCodeOutput] = useState('');
+  const [pairingPinOutput, setPairingPinOutput] = useState('');
+  const [generatingPairing, setGeneratingPairing] = useState(false);
   const [pairingCodeCopied, setPairingCodeCopied] = useState(false);
   const [pairingInputCode, setPairingInputCode] = useState('');
+  const [pairingInputPin, setPairingInputPin] = useState('');
+  const [applyingPairing, setApplyingPairing] = useState(false);
   const [pairingMessage, setPairingMessage] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [showPublishToken, setShowPublishToken] = useState(false);
 
   // E2EE inputs
   const [masterPasswordInput, setMasterPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [e2eeMessage, setE2eeMessage] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  // KDF Key Security Upgrade state
+  const [showKdfUpgradePrompt, setShowKdfUpgradePrompt] = useState(false);
+  const [kdfUpgradePassword, setKdfUpgradePassword] = useState('');
+  const [isUpgradingKdf, setIsUpgradingKdf] = useState(false);
+  const [kdfUpgradeProgress, setKdfUpgradeProgress] = useState<KdfUpgradeProgress | null>(null);
 
   // Storage & About state
   const [sysInfoCopied, setSysInfoCopied] = useState(false);
@@ -385,7 +410,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setDropboxAuthError(null);
   };
 
-  const handleGeneratePairing = () => {
+  const handleGeneratePairing = async () => {
     try {
       setPairingMessage(null);
       if (formSettings.sync.target === 'disabled') {
@@ -438,19 +463,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         });
         return;
       }
-      const code = generateSyncPairingCode(formSettings.sync, formSettings.gas, formSettings.e2ee);
+
+      setGeneratingPairing(true);
+      const { code, pin } = await generateSyncPairingCode(formSettings.sync, formSettings.gas, formSettings.e2ee);
       setPairingCodeOutput(code);
-      navigator.clipboard.writeText(code);
-      setPairingCodeCopied(true);
-      setTimeout(() => setPairingCodeCopied(false), 2500);
+      setPairingPinOutput(pin);
+      try {
+        await navigator.clipboard.writeText(code);
+        setPairingCodeCopied(true);
+        setTimeout(() => setPairingCodeCopied(false), 2500);
+      } catch {
+        // Ignore clipboard errors in restricted contexts
+      }
       setPairingMessage({
         text:
           formSettings.language === 'id'
-            ? 'Kode pairing berhasil dibuat dan disalin ke clipboard! Tempelkan pada perangkat lain Anda.'
-            : 'Pairing code generated and copied to clipboard! Paste it on your other device.',
+            ? 'Kode pairing terenkripsi (QLMSYNC2_) berhasil dibuat dan disalin ke clipboard! Masukkan PIN 6 digit di perangkat tujuan dalam 10 menit.'
+            : 'Encrypted pairing code (QLMSYNC2_) generated and copied to clipboard! Enter the 6-digit PIN on your second device within 10 minutes.',
       });
     } catch (e: any) {
       setPairingMessage({ text: e.message || 'Gagal membuat kode pairing.', isError: true });
+    } finally {
+      setGeneratingPairing(false);
     }
   };
 
@@ -465,17 +499,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       });
       return;
     }
-    const parsedConfig = parseSyncPairingCode(pairingInputCode.trim());
-    if (!parsedConfig) {
+    if (!/^\d{6}$/.test(pairingInputPin.trim())) {
       setPairingMessage({
         text:
           formSettings.language === 'id'
-            ? 'Kode pairing tidak valid atau format salah. Pastikan menyalin kode berawalan QLMSYNC1_ secara lengkap.'
-            : 'Invalid pairing code. Make sure to copy the full code starting with QLMSYNC1_.',
+            ? 'Masukkan PIN 6 digit angka yang tampil di perangkat pertama.'
+            : 'Enter the 6-digit PIN shown on the first device.',
         isError: true,
       });
       return;
     }
+
+    setApplyingPairing(true);
+    setPairingMessage(null);
+    let parsedConfig;
+    try {
+      parsedConfig = await parseSyncPairingCode(pairingInputCode.trim(), pairingInputPin.trim());
+    } catch (err: any) {
+      setApplyingPairing(false);
+      if (err instanceof PairingError && err.code === 'EXPIRED') {
+        setPairingMessage({
+          text:
+            formSettings.language === 'id'
+              ? 'Kode pairing sudah kedaluwarsa (lebih dari 10 menit). Buat kode baru di perangkat pertama.'
+              : 'Pairing code expired (older than 10 minutes). Generate a new code on the first device.',
+          isError: true,
+        });
+      } else {
+        setPairingMessage({
+          text: err?.message || (formSettings.language === 'id' ? 'PIN salah atau kode pairing tidak valid.' : 'Invalid PIN or pairing code.'),
+          isError: true,
+        });
+      }
+      return;
+    }
+    setApplyingPairing(false);
 
     const updatedSettings: Partial<AppSettings> = {
       sync: parsedConfig,
@@ -495,6 +553,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }));
     onSaveSettings(updatedSettings);
     setPairingInputCode('');
+    setPairingInputPin('');
 
     // Test connection automatically for the newly imported sync target
     if (parsedConfig.target === 'webdav') {
@@ -603,12 +662,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
 
     try {
-      const { salt, verifier_hash } = await setupMasterPassword(masterPasswordInput);
-      const updatedE2EE = {
+      const { salt, check, kdf } = await setupMasterPassword(masterPasswordInput);
+      const updatedE2EE: E2EEConfig = {
         enabled: true,
         is_unlocked: true,
         salt,
-        verifier_hash,
+        check,
+        kdf,
+        auto_lock_minutes: formSettings.e2ee.auto_lock_minutes ?? 15,
       };
       setFormSettings((prev) => ({
         ...prev,
@@ -626,15 +687,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleUnlockVault = async () => {
     if (!masterPasswordInput) return;
     try {
-      const ok = await unlockVault(
-        masterPasswordInput,
-        formSettings.e2ee.salt,
-        formSettings.e2ee.verifier_hash
-      );
-      if (ok) {
+      const res = await unlockVault(masterPasswordInput, formSettings.e2ee);
+      if (res.ok) {
+        const nextE2EE = res.migratedConfig
+          ? res.migratedConfig
+          : { ...formSettings.e2ee, is_unlocked: true };
+        setFormSettings((prev) => ({ ...prev, e2ee: nextE2EE }));
         setE2eeMessage({ text: t.vault_unlocked_success });
         setMasterPasswordInput('');
-        onSaveSettings({ e2ee: { ...formSettings.e2ee, is_unlocked: true } });
+        onSaveSettings({ e2ee: nextE2EE });
       } else {
         setE2eeMessage({ text: t.incorrect_password_err, isError: true });
       }
@@ -645,8 +706,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleLockVault = () => {
     lockVault();
+    setFormSettings((prev) => ({ ...prev, e2ee: { ...prev.e2ee, is_unlocked: false } }));
     onSaveSettings({ e2ee: { ...formSettings.e2ee, is_unlocked: false } });
     setE2eeMessage({ text: t.vault_locked_msg });
+  };
+
+  const handleUpgradeKdfSecurity = async () => {
+    if (!kdfUpgradePassword || isUpgradingKdf) return;
+    setIsUpgradingKdf(true);
+    setE2eeMessage(null);
+    setSyncBlockedByKdfUpgrade(true);
+    try {
+      const result = await upgradeVaultKdf(kdfUpgradePassword, formSettings.e2ee, (prog) => {
+        setKdfUpgradeProgress(prog);
+      });
+      setFormSettings((prev) => ({
+        ...prev,
+        e2ee: result.newE2EEConfig,
+      }));
+      setShowKdfUpgradePrompt(false);
+      setKdfUpgradePassword('');
+      if (onKdfUpgradeComplete) {
+        onKdfUpgradeComplete(result.newE2EEConfig, result.decryptedNotesForState);
+      } else {
+        onSaveSettings({ e2ee: result.newE2EEConfig });
+      }
+      setE2eeMessage({
+        text:
+          language === 'id'
+            ? `Keamanan kunci berhasil ditingkatkan ke PBKDF2 600.000 iterasi & AAD v2 (${result.reencryptedCount} catatan dienkripsi ulang).`
+            : `Key security upgraded to PBKDF2 600,000 iterations & AAD v2 (${result.reencryptedCount} notes re-encrypted).`,
+      });
+    } catch (e: any) {
+      setE2eeMessage({
+        text: e?.message || (language === 'id' ? 'Gagal meningkatkan keamanan kunci.' : 'Failed to upgrade key security.'),
+        isError: true,
+      });
+    } finally {
+      setIsUpgradingKdf(false);
+      setKdfUpgradeProgress(null);
+      setSyncBlockedByKdfUpgrade(false);
+    }
   };
 
   const [isOptimizing, setIsOptimizing] = useState(false);
@@ -657,16 +757,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setIsOptimizing(true);
       setOptimizeResult(null);
 
-      // 1. Migrate inline Base64 data URLs to dedicated Blobs
+      // 1. Migrate inline Base64 data URLs to dedicated Blobs (skip encrypted notes to preserve ciphertext envelopes)
       const allNotes = await db.notes.toArray();
       let totalMigratedNotes = 0;
       let totalSavedBytes = 0;
 
       for (const note of allNotes) {
-        const res = await migrateNoteInlineAttachments(note);
-        if (res.updated) {
-          totalMigratedNotes++;
-          totalSavedBytes += res.savedBytes;
+        if (!note.is_encrypted && note.body && note.body.includes('data:')) {
+          const res = await migrateNoteInlineAttachments(note);
+          if (res.updated) {
+            totalMigratedNotes++;
+            totalSavedBytes += res.savedBytes;
+          }
         }
       }
 
@@ -1024,7 +1126,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => onSync(formSettings.sync)}
-                        disabled={isSyncing}
+                        disabled={isSyncing || isUpgradingKdf}
                         className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 disabled:opacity-50 whitespace-nowrap shrink-0 select-none ${
                           isLight
                             ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xs'
@@ -1624,7 +1726,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             },
                           }))
                         }
-                        placeholder={formSettings.language === 'id' ? 'Opsional: Token rahasia SYNC_TOKEN' : 'Optional: Secret SYNC_TOKEN'}
+                        placeholder={formSettings.language === 'id' ? 'Wajib: Token rahasia SYNC_TOKEN (min 32 karakter)' : 'Required: Secret SYNC_TOKEN (min 32 chars)'}
                         className={`w-full text-xs font-mono px-3 py-2 rounded-lg border outline-none ${
                           isLight ? 'bg-white text-slate-800 border-slate-300 focus:border-blue-500' : 'bg-slate-900 text-slate-200 border-slate-700 focus:border-blue-500'
                         }`}
@@ -1727,7 +1829,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             },
                           }))
                         }
-                        placeholder={formSettings.language === 'id' ? 'Opsional: Token rahasia SYNC_TOKEN' : 'Optional: Secret SYNC_TOKEN'}
+                        placeholder={formSettings.language === 'id' ? 'Wajib: Token rahasia SYNC_TOKEN (min 32 karakter)' : 'Required: Secret SYNC_TOKEN (min 32 chars)'}
                         className={`w-full text-xs font-mono px-3 py-2 rounded-lg border outline-none ${
                           isLight ? 'bg-white text-slate-800 border-slate-300 focus:border-blue-500' : 'bg-slate-900 text-slate-200 border-slate-700 focus:border-blue-500'
                         }`}
@@ -1817,7 +1919,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
 
                       {pairingCodeOutput ? (
-                        <div className="space-y-1.5 min-w-0">
+                        <div className="space-y-2.5 min-w-0">
                           <div className="flex items-center gap-1 flex-nowrap w-full min-w-0">
                             <input
                               type="text"
@@ -1856,18 +1958,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <button
                               type="button"
                               onClick={handleGeneratePairing}
-                              title={formSettings.language === 'id' ? 'Buat Ulang Kode' : 'Regenerate Code'}
+                              disabled={generatingPairing}
+                              title={formSettings.language === 'id' ? 'Buat Ulang Kode & PIN' : 'Regenerate Code & PIN'}
                               className={`p-1.5 rounded-lg text-xs font-medium border shrink-0 transition ${
                                 isLight
                                   ? 'border-slate-300 hover:bg-slate-100 text-slate-500 hover:text-slate-800'
                                   : 'border-slate-700 hover:bg-slate-800 text-slate-400 hover:text-slate-200'
                               }`}
                             >
-                              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${generatingPairing ? 'animate-spin' : ''}`} />
                             </button>
                             <button
                               type="button"
-                              onClick={() => setPairingCodeOutput('')}
+                              onClick={() => {
+                                setPairingCodeOutput('');
+                                setPairingPinOutput('');
+                              }}
                               title={formSettings.language === 'id' ? 'Tutup / Reset' : 'Close / Reset'}
                               className={`p-1.5 rounded-lg text-xs font-medium border shrink-0 transition ${
                                 isLight
@@ -1878,10 +1984,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               <X className="w-3.5 h-3.5 shrink-0" />
                             </button>
                           </div>
+
+                          {pairingPinOutput && (
+                            <div className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 ${
+                              isLight ? 'bg-amber-50 border-amber-300 text-amber-950' : 'bg-amber-950/40 border-amber-700/60 text-amber-200'
+                            }`}>
+                              <div className="space-y-0.5">
+                                <span className="block text-[10px] font-semibold uppercase tracking-wide opacity-80">
+                                  {formSettings.language === 'id' ? 'PIN 6 Digit (Berlaku 10 Menit)' : '6-Digit PIN (Valid 10 Min)'}
+                                </span>
+                                <span className="font-mono text-base font-bold tracking-[0.25em] select-all">
+                                  {pairingPinOutput}
+                                </span>
+                              </div>
+                              <ShieldCheck className="w-4 h-4 shrink-0 text-amber-500" />
+                            </div>
+                          )}
+
                           <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium leading-tight">
                             {formSettings.language === 'id'
-                              ? '✓ Kode berhasil dibuat dan siap disalin ke perangkat lain.'
-                              : '✓ Pairing code generated and ready to copy to other device.'}
+                              ? '✓ Payload terenkripsi AES-GCM (PBKDF2 600.000 iterasi). Bagikan PIN 6 digit secara terpisah.'
+                              : '✓ AES-GCM encrypted payload (PBKDF2 600,000 iterations). Share the 6-digit PIN separately.'}
                           </p>
                         </div>
                       ) : (
@@ -1898,14 +2021,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <button
                             type="button"
                             onClick={handleGeneratePairing}
-                            disabled={formSettings.sync.target === 'disabled'}
+                            disabled={formSettings.sync.target === 'disabled' || generatingPairing}
                             className={`shrink-0 py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${
                               isLight
                                 ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xs'
                                 : 'bg-blue-600 hover:bg-blue-500 text-white'
                             }`}
                           >
-                            <Share2 className="w-3.5 h-3.5 shrink-0" />
+                            {generatingPairing ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            ) : (
+                              <Share2 className="w-3.5 h-3.5 shrink-0" />
+                            )}
                             <span className="whitespace-nowrap">{t.pairing_generate_btn}</span>
                           </button>
                         </div>
@@ -1923,38 +2050,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </span>
                         <p className={`text-[11px] leading-normal ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                           {formSettings.language === 'id'
-                            ? 'Tempel kode pairing dari perangkat pertama Anda untuk menghubungkan secara otomatis.'
-                            : 'Paste the pairing code from your first device to connect automatically.'}
+                            ? 'Tempel kode pairing QLMSYNC2_ beserta PIN 6 digit dari perangkat pertama (berlaku 10 menit).'
+                            : 'Paste the QLMSYNC2_ pairing code and 6-digit PIN from your first device (valid 10 min).'}
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-1.5 flex-nowrap w-full min-w-0">
+                      <div className="space-y-2 w-full min-w-0">
                         <input
                           type="text"
                           value={pairingInputCode}
                           onChange={(e) => setPairingInputCode(e.target.value)}
                           placeholder={t.pairing_import_placeholder}
-                          className={`flex-1 min-w-0 text-[11px] font-mono px-2 py-1.5 rounded-lg border outline-none select-all truncate ${
+                          className={`w-full text-[11px] font-mono px-2.5 py-1.5 rounded-lg border outline-none select-all truncate ${
                             isLight ? 'bg-white text-slate-800 border-slate-300 focus:border-purple-500' : 'bg-slate-900 text-slate-200 border-slate-700 focus:border-purple-500'
                           }`}
                         />
-                        <button
-                          type="button"
-                          onClick={handleApplyPairing}
-                          disabled={!pairingInputCode.trim()}
-                          className={`shrink-0 py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-95 disabled:cursor-not-allowed ${
-                            !pairingInputCode.trim()
-                              ? isLight
-                                ? 'bg-slate-200 text-slate-400 border border-slate-200'
-                                : 'bg-slate-800 text-slate-500 border border-slate-700'
-                              : isLight
-                              ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-2xs'
-                              : 'bg-purple-600 hover:bg-purple-500 text-white'
-                          }`}
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span className="whitespace-nowrap">{formSettings.language === 'id' ? 'Terapkan' : 'Apply'}</span>
-                        </button>
+                        <div className="flex items-center gap-1.5 flex-nowrap w-full min-w-0">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={pairingInputPin}
+                            onChange={(e) => setPairingInputPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            placeholder={formSettings.language === 'id' ? 'PIN 6 digit' : '6-digit PIN'}
+                            className={`flex-1 min-w-0 text-xs font-mono tracking-widest px-2.5 py-1.5 rounded-lg border outline-none ${
+                              isLight ? 'bg-white text-slate-800 border-slate-300 focus:border-purple-500' : 'bg-slate-900 text-slate-200 border-slate-700 focus:border-purple-500'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={handleApplyPairing}
+                            disabled={!pairingInputCode.trim() || pairingInputPin.trim().length !== 6 || applyingPairing}
+                            className={`shrink-0 py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-95 disabled:cursor-not-allowed ${
+                              !pairingInputCode.trim() || pairingInputPin.trim().length !== 6 || applyingPairing
+                                ? isLight
+                                  ? 'bg-slate-200 text-slate-400 border border-slate-200'
+                                  : 'bg-slate-800 text-slate-500 border border-slate-700'
+                                : isLight
+                                ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-2xs'
+                                : 'bg-purple-600 hover:bg-purple-500 text-white'
+                            }`}
+                          >
+                            {applyingPairing ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span className="whitespace-nowrap">{formSettings.language === 'id' ? 'Terapkan' : 'Apply'}</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -2052,6 +2196,122 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </div>
                       </div>
                     )}
+
+                    {/* Key Derivation Security Parameters & Upgrade Section */}
+                    {(() => {
+                      const currentIterations = formSettings.e2ee.kdf?.iterations ?? LEGACY_KDF_ITERATIONS;
+                      const isLegacyKdf = currentIterations < NEW_KDF_ITERATIONS || Boolean(formSettings.e2ee.verifier_hash);
+                      return (
+                        <div className="pt-3 border-t border-slate-800 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div>
+                              <span className="block text-xs font-semibold text-slate-200">
+                                {language === 'id' ? 'Kekuatan Derivasi Kunci (KDF)' : 'Key Derivation Strength (KDF)'}
+                              </span>
+                              <span className="text-[11px] text-slate-400 font-mono">
+                                {formSettings.e2ee.kdf?.alg || 'PBKDF2-SHA256'} · {currentIterations.toLocaleString()} {language === 'id' ? 'iterasi' : 'iterations'}
+                              </span>
+                            </div>
+                            {isLegacyKdf ? (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-700/60">
+                                {language === 'id' ? 'Standar Lama (100k)' : 'Legacy (100k)'}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-700/60">
+                                {language === 'id' ? 'Standar Baru (600k + AAD v2)' : 'Hardened (600k + AAD v2)'}
+                              </span>
+                            )}
+                          </div>
+
+                          {!showKdfUpgradePrompt ? (
+                            <button
+                              type="button"
+                              onClick={() => setShowKdfUpgradePrompt(true)}
+                              className="px-3.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/40 font-medium text-xs flex items-center gap-1.5 transition"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>
+                                {language === 'id' ? 'Tingkatkan keamanan kunci' : 'Upgrade key security'}
+                              </span>
+                            </button>
+                          ) : (
+                            <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-700 space-y-2.5">
+                              <p className="text-[11px] text-slate-300 leading-relaxed">
+                                {language === 'id'
+                                  ? 'Masukkan kata sandi utama Anda untuk mendekripsi semua catatan terenkripsi, menurunkan kunci baru (PBKDF2 600.000 iterasi), dan mengenkripsi ulang dengan pengikatan AAD v2. Sinkronisasi dijeda selama proses ini.'
+                                  : 'Enter your master password to decrypt all encrypted notes, derive a new key (PBKDF2 600,000 iterations), and re-encrypt with v2 AAD binding. Sync is paused during this upgrade.'}
+                              </p>
+                              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                                <input
+                                  type="password"
+                                  value={kdfUpgradePassword}
+                                  disabled={isUpgradingKdf}
+                                  onChange={(e) => setKdfUpgradePassword(e.target.value)}
+                                  placeholder={t.master_password_placeholder}
+                                  className="flex-1 min-w-[160px] bg-slate-900 text-xs text-slate-200 px-3 py-1.5 rounded-lg border border-slate-700 outline-none focus:border-blue-500 disabled:opacity-50"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={isUpgradingKdf || !kdfUpgradePassword}
+                                  onClick={handleUpgradeKdfSecurity}
+                                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition disabled:opacity-50"
+                                >
+                                  {isUpgradingKdf && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                  <span>
+                                    {isUpgradingKdf
+                                      ? (language === 'id' ? 'Memproses...' : 'Upgrading...')
+                                      : (language === 'id' ? 'Jalankan Peningkatan' : 'Run Upgrade')}
+                                  </span>
+                                </button>
+                                {!isUpgradingKdf && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setShowKdfUpgradePrompt(false);
+                                      setKdfUpgradePassword('');
+                                    }}
+                                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition"
+                                  >
+                                    {t.cancel}
+                                  </button>
+                                )}
+                              </div>
+
+                              {isUpgradingKdf && kdfUpgradeProgress && (
+                                <div className="space-y-1 pt-1">
+                                  <div className="flex items-center justify-between text-[11px] text-blue-300">
+                                    <span>
+                                      {kdfUpgradeProgress.stage === 'verifying'
+                                        ? (language === 'id' ? 'Memverifikasi kata sandi...' : 'Verifying passphrase...')
+                                        : kdfUpgradeProgress.stage === 'decrypting'
+                                        ? (language === 'id' ? `Mendekripsi catatan (${kdfUpgradeProgress.current}/${kdfUpgradeProgress.total})...` : `Decrypting notes (${kdfUpgradeProgress.current}/${kdfUpgradeProgress.total})...`)
+                                        : kdfUpgradeProgress.stage === 'deriving'
+                                        ? (language === 'id' ? 'Menurunkan kunci 600.000 iterasi...' : 'Deriving 600,000-iteration key...')
+                                        : kdfUpgradeProgress.stage === 'reencrypting'
+                                        ? (language === 'id' ? `Mengenkripsi ulang AAD v2 (${kdfUpgradeProgress.current}/${kdfUpgradeProgress.total})...` : `Re-encrypting v2 AAD (${kdfUpgradeProgress.current}/${kdfUpgradeProgress.total})...`)
+                                        : (language === 'id' ? 'Menyimpan konfigurasi secara atomik...' : 'Atomically saving config & notes...')}
+                                    </span>
+                                    {kdfUpgradeProgress.total > 0 && (
+                                      <span className="font-mono">
+                                        {Math.round((kdfUpgradeProgress.current / kdfUpgradeProgress.total) * 100)}%
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full bg-blue-500 transition-all duration-150"
+                                      style={{
+                                        width: `${kdfUpgradeProgress.total > 0 ? Math.max(8, Math.round((kdfUpgradeProgress.current / kdfUpgradeProgress.total) * 100)) : 50}%`,
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* Inactivity Auto-Lock Timer (Always visible and configurable) */}
                     <div className="pt-3 border-t border-slate-800 space-y-2">
@@ -2153,19 +2413,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               const handleSelectProvider = (provId: PublishProviderType) => {
                 setFormSettings((prev) => {
                   const currentGas = prev.gas;
-                  // Store previous URL in its specific slot
+                  // Store previous URL & token in its specific slot
                   const updatedGas = { ...currentGas };
-                  if (currentProvider === 'gas') updatedGas.gas_url = currentGas.web_app_url;
-                  if (currentProvider === 'cloudflare') updatedGas.cloudflare_url = currentGas.web_app_url;
-                  if (currentProvider === 'custom') updatedGas.custom_url = currentGas.web_app_url;
+                  if (currentProvider === 'gas') {
+                    updatedGas.gas_url = currentGas.web_app_url;
+                    updatedGas.gas_token = currentGas.publish_token || '';
+                  }
+                  if (currentProvider === 'cloudflare') {
+                    updatedGas.cloudflare_url = currentGas.web_app_url;
+                    updatedGas.cloudflare_token = currentGas.publish_token || '';
+                  }
+                  if (currentProvider === 'custom') {
+                    updatedGas.custom_url = currentGas.web_app_url;
+                    updatedGas.custom_token = currentGas.publish_token || '';
+                  }
                   if (currentProvider === 'github_gist') updatedGas.github_token = currentGas.web_app_url;
 
-                  // Restore target URL or fallback
+                  // Restore target URL & token or fallback
                   let targetUrl = '';
-                  if (provId === 'gas') targetUrl = updatedGas.gas_url || '';
-                  else if (provId === 'cloudflare') targetUrl = updatedGas.cloudflare_url || '';
-                  else if (provId === 'custom') targetUrl = updatedGas.custom_url || '';
-                  else if (provId === 'github_gist') targetUrl = updatedGas.github_token || '';
+                  let targetToken = '';
+                  if (provId === 'gas') {
+                    targetUrl = updatedGas.gas_url || '';
+                    targetToken = updatedGas.gas_token || '';
+                  } else if (provId === 'cloudflare') {
+                    targetUrl = updatedGas.cloudflare_url || '';
+                    targetToken = updatedGas.cloudflare_token || prev.sync.cloudflare?.token || '';
+                  } else if (provId === 'custom') {
+                    targetUrl = updatedGas.custom_url || '';
+                    targetToken = updatedGas.custom_token || prev.sync.custom?.token || '';
+                  } else if (provId === 'github_gist') {
+                    targetUrl = updatedGas.github_token || '';
+                  }
 
                   return {
                     ...prev,
@@ -2173,6 +2451,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ...updatedGas,
                       provider: provId,
                       web_app_url: targetUrl,
+                      publish_token: targetToken,
                     },
                   };
                 });
@@ -2320,6 +2599,78 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           : t.gas_webapp_url_hint}
                       </span>
                     </div>
+
+                    {currentProvider !== 'github_gist' && (
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
+                          <label className={`font-medium text-xs flex items-center gap-1.5 ${
+                            isLight ? 'text-slate-800' : 'text-slate-200'
+                          }`}>
+                            <Key className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            <span>{t.publish_token_label}</span>
+                          </label>
+                          <span className={`text-[10px] font-mono font-semibold ${
+                            (formSettings.gas.publish_token || '').trim()
+                              ? isLight ? 'text-emerald-700' : 'text-emerald-400'
+                              : isLight ? 'text-amber-700' : 'text-amber-400'
+                          }`}>
+                            {currentProvider === 'gas' ? 'PUBLISH_TOKEN' : 'SYNC_TOKEN'}
+                          </span>
+                        </div>
+                        <div className="relative">
+                          <input
+                            type={showPublishToken ? 'text' : 'password'}
+                            value={formSettings.gas.publish_token || ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setFormSettings((prev) => ({
+                                ...prev,
+                                gas: {
+                                  ...prev.gas,
+                                  publish_token: val,
+                                  ...(currentProvider === 'gas' ? { gas_token: val } : {}),
+                                  ...(currentProvider === 'cloudflare' ? { cloudflare_token: val } : {}),
+                                  ...(currentProvider === 'custom' ? { custom_token: val } : {}),
+                                },
+                              }));
+                            }}
+                            placeholder={t.publish_token_placeholder}
+                            className={`w-full text-xs font-mono pl-3 pr-9 py-2 rounded-lg border outline-none transition ${
+                              isLight
+                                ? 'bg-white text-slate-900 border-slate-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-500'
+                                : 'bg-slate-950 text-slate-100 border-slate-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPublishToken((v) => !v)}
+                            aria-label={showPublishToken ? 'Hide token' : 'Show token'}
+                            className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded ${
+                              isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {showPublishToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                        <span className={`text-[10px] mt-1 block leading-relaxed ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                          {t.publish_token_hint}
+                        </span>
+                        {formSettings.gas.web_app_url.trim() !== '' && !(formSettings.gas.publish_token || '').trim() && (
+                          <div className={`mt-2 p-2.5 rounded-lg border text-[11px] flex items-center gap-2 ${
+                            isLight
+                              ? 'bg-amber-50 border-amber-300 text-amber-900'
+                              : 'bg-amber-950/40 border-amber-700/60 text-amber-300'
+                          }`}>
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                            <span>
+                              {language === 'id'
+                                ? 'URL endpoint sudah diisi tetapi Token Publikasi masih kosong. Penerbitan dan pencabutan akan ditolak (401 Unauthorized) sampai token diatur.'
+                                : 'Endpoint URL is set, but the Publishing Token is empty. Publishing and unpublishing will be rejected (401 Unauthorized) until a token is provided.'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <div>
                       <label className={`block font-medium mb-1 text-xs ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>

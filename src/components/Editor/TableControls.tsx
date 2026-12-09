@@ -254,8 +254,9 @@ export const TableControls: React.FC<TableControlsProps> = ({
 
   // 8. Toggle Full Width (100%) vs Auto
   const handleToggleFullWidth = () => {
-    const isCurrentlyFull = activeTable.style.width === '100%' || activeTable.classList.contains('w-full');
+    const isCurrentlyFull = activeTable.getAttribute('data-table-width') === 'full' || activeTable.classList.contains('w-full');
     if (isCurrentlyFull) {
+      activeTable.removeAttribute('data-table-width');
       activeTable.style.width = 'auto';
       activeTable.style.tableLayout = 'auto';
       activeTable.classList.remove('w-full');
@@ -264,6 +265,7 @@ export const TableControls: React.FC<TableControlsProps> = ({
         cell.style.width = '';
       });
     } else {
+      activeTable.setAttribute('data-table-width', 'full');
       activeTable.style.width = '100%';
       activeTable.classList.add('w-full');
       handleDistributeColumns();
@@ -274,6 +276,7 @@ export const TableControls: React.FC<TableControlsProps> = ({
   // 9. Change Row Density / Padding
   const handleSetDensity = (density: 'compact' | 'normal' | 'spacious') => {
     setShowDensityMenu(false);
+    activeTable.setAttribute('data-density', density);
     const paddingStyle =
       density === 'compact'
         ? '0.25rem 0.5rem' // 4px 8px

@@ -68,8 +68,29 @@ interface IndexPosting {
 export class NoteSearchEngine {
   private invertedIndex: Map<string, IndexPosting[]> = new Map();
   private notesMap: Map<string, Note> = new Map();
-  private indexedNoteSignatures: Map<string, number> = new Map(); // noteId -> updated_time
+  private indexedNoteSignatures: Map<string, string> = new Map(); // noteId -> composite signature
   private noteTokensMap: Map<string, Set<string>> = new Map(); // noteId -> Set of indexed tokens
+
+  /**
+   * Generates a composite signature incorporating content lengths so locked/stripped
+   * notes are immediately recognized and re-indexed (or purged) without relying solely on updated_time.
+   */
+  private buildSignature(note: Note): string {
+    const isEnc = Boolean(note.is_encrypted);
+    const titleLen = (note.title || '').length;
+    const bodyLen = (note.body || '').length;
+    return `${note.updated_time}:${isEnc}:${titleLen}:${bodyLen}`;
+  }
+
+  /**
+   * Fully clears the inverted index from memory (used when locking vault)
+   */
+  public clear(): void {
+    this.invertedIndex.clear();
+    this.notesMap.clear();
+    this.indexedNoteSignatures.clear();
+    this.noteTokensMap.clear();
+  }
 
   /**
    * Builds or updates the inverted index incrementally
@@ -81,18 +102,19 @@ export class NoteSearchEngine {
       if (note.is_deleted) continue;
       activeIds.add(note.id);
 
-      const existingTime = this.indexedNoteSignatures.get(note.id);
-      if (existingTime === note.updated_time && this.notesMap.has(note.id)) {
+      const sig = this.buildSignature(note);
+      const existingSig = this.indexedNoteSignatures.get(note.id);
+      if (existingSig === sig && this.notesMap.has(note.id)) {
         // Note is unchanged, skip re-indexing
         continue;
       }
 
       // Remove previous postings for this note if updating
-      if (existingTime !== undefined) {
+      if (existingSig !== undefined) {
         this.removeNoteFromIndex(note.id);
       }
 
-      this.indexNote(note);
+      this.indexNote(note, sig);
     }
 
     // Prune deleted notes from index
@@ -103,9 +125,9 @@ export class NoteSearchEngine {
     }
   }
 
-  private indexNote(note: Note): void {
+  private indexNote(note: Note, sig: string): void {
     this.notesMap.set(note.id, note);
-    this.indexedNoteSignatures.set(note.id, note.updated_time);
+    this.indexedNoteSignatures.set(note.id, sig);
 
     // Index Title (weight 10x)
     const titleTokens = tokenize(note.title || '');

@@ -27,9 +27,18 @@ export const AudioRecordModal: React.FC<AudioRecordModalProps> = ({
   const audioChunksRef = useRef<Blob[]>([]);
   const recordedBlobRef = useRef<Blob | null>(null);
   const timerIntervalRef = useRef<any>(null);
+  const audioUrlRef = useRef<string | null>(null);
+
+  const revokeCurrentAudioUrl = () => {
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
+      revokeCurrentAudioUrl();
       setIsRecording(false);
       setRecordingTime(0);
       setAudioUrl(null);
@@ -37,9 +46,17 @@ export const AudioRecordModal: React.FC<AudioRecordModalProps> = ({
       setMemoTitle(isId ? `Memo Suara ${new Date().toLocaleDateString('id-ID')}` : `Voice Memo ${new Date().toLocaleDateString()}`);
       setErrorMessage(null);
     } else {
+      revokeCurrentAudioUrl();
       stopRecordingCleanup();
     }
   }, [isOpen, isId]);
+
+  useEffect(() => {
+    return () => {
+      revokeCurrentAudioUrl();
+      stopRecordingCleanup();
+    };
+  }, []);
 
   const stopRecordingCleanup = () => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -82,7 +99,9 @@ export const AudioRecordModal: React.FC<AudioRecordModalProps> = ({
         const mimeType = options.mimeType || 'audio/webm';
         const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
         recordedBlobRef.current = audioBlob;
+        revokeCurrentAudioUrl();
         const previewUrl = URL.createObjectURL(audioBlob);
+        audioUrlRef.current = previewUrl;
         setAudioUrl(previewUrl);
 
         // Stop all audio tracks
@@ -239,6 +258,7 @@ export const AudioRecordModal: React.FC<AudioRecordModalProps> = ({
               <>
                 <button
                   onClick={() => {
+                    revokeCurrentAudioUrl();
                     setAudioUrl(null);
                     setAudioDataUrl(null);
                     setRecordingTime(0);

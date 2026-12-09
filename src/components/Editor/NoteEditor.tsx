@@ -34,7 +34,7 @@ import { ProjectKanbanEditor } from '../Kanban/ProjectKanbanEditor';
 import { markdownToKanbanData } from '../../utils/kanbanSerializer';
 import { getT } from '../../utils/i18n';
 import { getNoteDirection } from '../../utils/rtl';
-import { htmlToMarkdown, markdownToHtml, renderKatex } from '../../utils/markdown';
+import { htmlToMarkdown, markdownToHtml, renderKatex, sanitizeHtml } from '../../utils/markdown';
 import { saveAttachment, preloadNoteAttachments, downloadAttachment } from '../../utils/attachments';
 import { toRoman, toAlpha } from '../../utils/listStyles';
 import { copyNoteAsMarkdown } from '../../utils/clipboard';
@@ -121,13 +121,26 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [activeWysiwygBlock, setActiveWysiwygBlock] = useState<ActiveBlockInfo | null>(null);
   const [targetedWysiwygBlockIndex, setTargetedWysiwygBlockIndex] = useState<number | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
+  const editorWrapperRef = useRef<HTMLDivElement>(null);
   const t = getT(language);
+
+  const getEditorRoot = () => editorWrapperRef.current?.querySelector('[contenteditable="true"]') as HTMLElement | null;
+  const getTextarea = () => editorWrapperRef.current?.querySelector('textarea') as HTMLTextAreaElement | null;
+
+  const formatLocalDate = (ms: number): string => {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  };
 
   // Copy Note as clean Markdown for Social Media
   const handleCopyMarkdown = async () => {
     let liveHtml: string | undefined = undefined;
     if (settingsEditorMode === 'wysiwyg') {
-      const editorRoot = document.querySelector('[contenteditable="true"]') as HTMLElement | null;
+      const editorRoot = getEditorRoot();
       if (editorRoot) {
         liveHtml = editorRoot.innerHTML;
       }
@@ -220,7 +233,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     if (settingsEditorMode === 'wysiwyg') {
       document.execCommand('insertHTML', false, `<span>${formatted}</span>&nbsp;`);
     } else {
-      const textarea = document.querySelector('textarea') as HTMLTextAreaElement | null;
+      const textarea = getTextarea();
       if (textarea) {
         const start = textarea.selectionStart;
         const end = textarea.selectionEnd;
@@ -289,8 +302,14 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
   const handleDueDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
+    if (!val) {
+      onUpdateNote({ todo_due: 0, updated_time: Date.now() });
+      return;
+    }
+    const [yyyy, mm, dd] = val.split('-').map(Number);
+    const localMs = new Date(yyyy, mm - 1, dd, 12, 0, 0).getTime();
     onUpdateNote({
-      todo_due: val ? new Date(val).getTime() : 0,
+      todo_due: localMs,
       updated_time: Date.now(),
     });
   };
@@ -328,9 +347,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       const newAttachment = await saveAttachment(file, file.name, file.type, note.id);
       const updatedAttachments = [...(note.attachments || []), newAttachment];
       const imageMarkdown = `\n\n![${label}](attachment:${newAttachment.id})\n\n`;
+      const nextBody = note.body + imageMarkdown;
+      const nextHtml = markdownToHtml(nextBody, {
+        theme: isLight ? 'light' : 'dark',
+        direction: isRtl ? 'rtl' : 'ltr',
+      });
       onUpdateNote({
         attachments: updatedAttachments,
-        body: note.body + imageMarkdown,
+        body: nextBody,
+        body_html: nextHtml,
         updated_time: Date.now(),
       });
     } catch (err) {
@@ -361,9 +386,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
     const updatedAttachments = [...(note.attachments || []), newAttachment];
     const imageMarkdown = `\n\n![${cleanName}](${url})\n\n`;
+    const nextBody = note.body + imageMarkdown;
+    const nextHtml = markdownToHtml(nextBody, {
+      theme: isLight ? 'light' : 'dark',
+      direction: isRtl ? 'rtl' : 'ltr',
+    });
     onUpdateNote({
       attachments: updatedAttachments,
-      body: note.body + imageMarkdown,
+      body: nextBody,
+      body_html: nextHtml,
       updated_time: Date.now(),
     });
   };
@@ -378,9 +409,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       const fileMarkdown = isImg
         ? `\n\n![${finalName}](attachment:${newAttachment.id})\n\n`
         : `\n\n[📎 ${finalName}](attachment:${newAttachment.id})\n\n`;
+      const nextBody = note.body + fileMarkdown;
+      const nextHtml = markdownToHtml(nextBody, {
+        theme: isLight ? 'light' : 'dark',
+        direction: isRtl ? 'rtl' : 'ltr',
+      });
       onUpdateNote({
         attachments: updatedAttachments,
-        body: note.body + fileMarkdown,
+        body: nextBody,
+        body_html: nextHtml,
         updated_time: Date.now(),
       });
     } catch (err) {
@@ -441,9 +478,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
     const updatedAttachments = [...(note.attachments || []), newAttachment];
     const fileMarkdown = `\n\n[📎 ${finalName}](${url})\n\n`;
+    const nextBody = note.body + fileMarkdown;
+    const nextHtml = markdownToHtml(nextBody, {
+      theme: isLight ? 'light' : 'dark',
+      direction: isRtl ? 'rtl' : 'ltr',
+    });
     onUpdateNote({
       attachments: updatedAttachments,
-      body: note.body + fileMarkdown,
+      body: nextBody,
+      body_html: nextHtml,
       updated_time: Date.now(),
     });
   };
@@ -522,7 +565,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   // Insert link from LinkModal
   const handleInsertLink = (linkText: string, linkUrl: string, openInNewTab: boolean) => {
     if (settingsEditorMode === 'wysiwyg') {
-      const editorRoot = document.querySelector('[contenteditable="true"]') as HTMLElement | null;
+      const editorRoot = getEditorRoot();
       if (editorRoot) {
         editorRoot.focus();
         const sel = window.getSelection();
@@ -536,8 +579,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           sel.removeAllRanges();
           sel.addRange(range);
         }
-        const targetAttr = openInNewTab ? 'target="_blank" rel="noopener noreferrer"' : '';
-        const linkHtml = `<a href="${linkUrl}" ${targetAttr} class="text-blue-400 hover:text-blue-300 underline underline-offset-2 cursor-pointer font-medium">${linkText || linkUrl}</a>&nbsp;`;
+        const linkEl = document.createElement('a');
+        linkEl.setAttribute('href', linkUrl);
+        if (openInNewTab) {
+          linkEl.setAttribute('target', '_blank');
+          linkEl.setAttribute('rel', 'noopener noreferrer');
+        }
+        linkEl.className = 'text-blue-400 hover:text-blue-300 underline underline-offset-2 cursor-pointer font-medium';
+        linkEl.textContent = linkText || linkUrl;
+        const linkHtml = `${sanitizeHtml(linkEl.outerHTML)}&nbsp;`;
         let inserted = false;
         try {
           inserted = document.execCommand('insertHTML', false, linkHtml);
@@ -551,11 +601,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           range.insertNode(temp);
         }
         const newHtml = editorRoot.innerHTML;
-        const newMd = htmlToMarkdown(newHtml);
+        const newMd = htmlToMarkdown(newHtml, isRtl ? 'rtl' : 'ltr');
         handleBodyChange(newMd, newHtml);
       }
     } else {
-      const textarea = document.querySelector('textarea') as HTMLTextAreaElement | null;
+      const textarea = getTextarea();
       if (textarea) {
         const start = textarea.selectionStart;
         const end = textarea.selectionEnd;
@@ -577,7 +627,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   // Handle toolbar commands
   const handleCommand = (cmd: string, val?: string) => {
     if (settingsEditorMode === 'wysiwyg') {
-      const editorRoot = document.querySelector('[contenteditable="true"]') as HTMLElement | null;
+      const editorRoot = getEditorRoot();
 
       // Handle Undo and Redo with priority to native browser engine and non-destructive fallback
       if (cmd === 'undo') {
@@ -601,7 +651,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             sync_status: 'pending',
           });
           if (editorRoot && prev.body_html !== undefined) {
-            editorRoot.innerHTML = prev.body_html;
+            editorRoot.innerHTML = sanitizeHtml(prev.body_html);
           }
           setTimeout(() => {
             isUndoRedoAction.current = false;
@@ -631,7 +681,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             sync_status: 'pending',
           });
           if (editorRoot && next.body_html !== undefined) {
-            editorRoot.innerHTML = next.body_html;
+            editorRoot.innerHTML = sanitizeHtml(next.body_html);
           }
           setTimeout(() => {
             isUndoRedoAction.current = false;
@@ -946,11 +996,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
             text = sel.toString().trim() || 'Catatan Terkait';
           }
-          document.execCommand(
-            'insertHTML',
-            false,
-            `<a href="#wikilink-${encodeURIComponent(text)}" data-wikilink="${encodeURIComponent(text)}" class="qalam-wikilink font-semibold text-blue-400 underline decoration-blue-500/60 hover:text-blue-300">[[${text}]]</a>&nbsp;`
-          );
+          const linkEl = document.createElement('a');
+          linkEl.setAttribute('href', `#wikilink-${encodeURIComponent(text)}`);
+          linkEl.setAttribute('data-wikilink', encodeURIComponent(text));
+          linkEl.className = 'qalam-wikilink font-semibold text-blue-400 underline decoration-blue-500/60 hover:text-blue-300';
+          linkEl.textContent = `[[${text}]]`;
+          document.execCommand('insertHTML', false, `${linkEl.outerHTML}&nbsp;`);
           break;
         }
         case 'link': {
@@ -1050,7 +1101,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       // Immediately sync formatted HTML and update Markdown in Dexie & state
       if (editorRoot) {
         const newHtml = editorRoot.innerHTML;
-        const newMd = htmlToMarkdown(newHtml);
+        const newMd = htmlToMarkdown(newHtml, isRtl ? 'rtl' : 'ltr');
         onUpdateNote({
           body: newMd,
           body_html: newHtml,
@@ -1060,7 +1111,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       }
     } else {
       // Markdown Mode: Insert snippet at cursor or append
-      const textarea = document.querySelector('textarea') as HTMLTextAreaElement | null;
+      const textarea = getTextarea();
       let snippet = '';
 
       if (textarea) {
@@ -1347,7 +1398,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   };
 
   const handleInsertCheatSheetSnippet = (snippet: string) => {
-    const textarea = document.querySelector('textarea') as HTMLTextAreaElement | null;
+    const textarea = getTextarea();
     if (textarea) {
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
@@ -1359,7 +1410,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       }, 10);
     } else {
       // Append to note body or insert into WYSIWYG
-      const editorRoot = document.querySelector('[contenteditable="true"]') as HTMLElement | null;
+      const editorRoot = getEditorRoot();
       if (editorRoot) {
         editorRoot.focus();
         if (snippet.startsWith('$$')) {
@@ -1374,7 +1425,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           document.execCommand('insertText', false, snippet);
         }
         const newHtml = editorRoot.innerHTML;
-        const newMd = htmlToMarkdown(newHtml);
+        const newMd = htmlToMarkdown(newHtml, isRtl ? 'rtl' : 'ltr');
         onUpdateNote({ body: newMd, body_html: newHtml, updated_time: Date.now() });
       } else {
         onUpdateNote({ body: note.body + '\n\n' + snippet, updated_time: Date.now() });
@@ -1414,7 +1465,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   }
 
   return (
-    <div className={`flex flex-col h-full w-full select-none transition-colors ${isLight ? 'bg-white text-slate-900' : 'bg-[#1e2738] text-slate-100'}`}>
+    <div ref={editorWrapperRef} className={`flex flex-col h-full w-full select-none transition-colors ${isLight ? 'bg-white text-slate-900' : 'bg-[#1e2738] text-slate-100'}`}>
       {/* Top Note Meta Bar: Title, Notebook Selector, Tag Chips */}
       <div className={`px-3 sm:px-4 py-2 border-b transition-colors ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#202b3f] border-slate-700/70'}`}>
         {/* Row 1: Title input & completion checkbox */}
@@ -1543,7 +1594,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 <>
                   <input
                     type="date"
-                    value={note.todo_due ? new Date(note.todo_due).toISOString().split('T')[0] : ''}
+                    value={note.todo_due ? formatLocalDate(note.todo_due) : ''}
                     onChange={handleDueDateChange}
                     className="bg-transparent text-xs font-medium outline-none cursor-pointer"
                   />

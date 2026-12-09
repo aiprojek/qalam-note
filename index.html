@@ -2,7 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'none';" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Qalam Note</title>
     <meta name="description" content="Aplikasi catatan modern dengan dukungan penulisan dua arah (LTR & RTL), Markdown & Rich Text, enkripsi E2EE, PWA offline, dan sinkronisasi Google Sheets." />
     <meta property="og:title" content="Qalam Note - Bidi & Markdown Notes" />
@@ -21,7 +22,6 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&family=Scheherazade+New:wght@400;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" crossorigin="anonymous" />
   </head>
   <body class="bg-[#1d273b] text-slate-100 antialiased overflow-hidden select-none">
     <div id="root"></div>

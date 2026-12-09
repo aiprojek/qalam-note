@@ -15,6 +15,7 @@ import {
   ExternalLink,
   ChevronRight,
   Folder,
+  GitCompareArrows,
 } from 'lucide-react';
 import { useContextMenuPosition } from './useContextMenuPosition';
 import type { Note, Folder as FolderType, AppLanguage } from '../../types';
@@ -37,6 +38,7 @@ export interface NoteContextMenuProps {
   onOpenPublishModal?: (note: Note) => void;
   onCopyNoteMarkdown?: (note: Note) => void;
   onMoveNoteToFolder?: (noteId: string, folderId: string) => void;
+  onCompareConflictNote?: (note: Note) => void;
   folders?: FolderType[];
   isTrashView?: boolean;
   language?: AppLanguage;
@@ -61,6 +63,7 @@ export const NoteContextMenu: React.FC<NoteContextMenuProps> = ({
   onOpenPublishModal,
   onCopyNoteMarkdown,
   onMoveNoteToFolder,
+  onCompareConflictNote,
   folders = [],
   isTrashView = false,
   language = 'id',
@@ -339,6 +342,21 @@ export const NoteContextMenu: React.FC<NoteContextMenuProps> = ({
               >
                 <Globe className="w-3.5 h-3.5 text-emerald-400" />
                 <span>{isId ? 'Publikasikan Catatan...' : 'Publish Note...'}</span>
+              </button>
+            )}
+            {/* Compare Conflict Copy with Original */}
+            {onCompareConflictNote && note.tags?.includes('konflik-sync') && (
+              <button
+                type="button"
+                onClick={() => handleAction(() => onCompareConflictNote(note))}
+                className={`w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 transition font-medium ${
+                  isLight
+                    ? 'hover:bg-amber-50 text-amber-700 hover:text-amber-800'
+                    : 'hover:bg-amber-950/40 text-amber-300 hover:text-amber-200'
+                }`}
+              >
+                <GitCompareArrows className="w-3.5 h-3.5 text-amber-400" />
+                <span>{isId ? 'Bandingkan dengan aslinya' : 'Compare with original'}</span>
               </button>
             )}
           </div>

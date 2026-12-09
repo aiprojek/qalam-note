@@ -48,6 +48,8 @@ export interface Note {
   kanban_status?: KanbanStatus;
   sync_time?: number;
   sync_status: 'synced' | 'pending' | 'conflict';
+  base_remote_rev?: string; // SHA-256 hash of remote content at last successful sync
+  conflict_original_id?: string; // Original note ID if this note is an automatic conflict copy
   order: number;
 }
 
@@ -212,6 +214,7 @@ export interface AppSettings {
   date_format: DateFormatOption;
   time_format: TimeFormatOption;
   language: AppLanguage;
+  device_name?: string; // Device identifier for conflict resolution copy naming
   sync: SyncConfig;
   e2ee: E2EEConfig;
   gas: GASConfig;
@@ -253,3 +256,13 @@ export interface SRSCard {
   due_date: number; // timestamp ms
   last_reviewed?: number;
 }
+
+export interface SyncBackup {
+  id: string;
+  note_id: string;
+  note_title: string;
+  snapshot: Note;
+  timestamp: number;
+  reason: 'conflict_remote_overwrite' | 'conflict_remote_delete' | 'remote_update';
+}
+

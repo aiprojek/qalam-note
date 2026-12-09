@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { Note, Folder, Tag, Attachment, AppSettings, AppLanguage, NoteRevision, SRSCard } from '../types';
+import type { Note, Folder, Tag, Attachment, AppSettings, AppLanguage, NoteRevision, SRSCard, SyncBackup } from '../types';
 
 export class QalamDB extends Dexie {
   notes!: Table<Note, string>;
@@ -10,6 +10,7 @@ export class QalamDB extends Dexie {
   sync_logs!: Table<{ id: string; timestamp: number; type: string; message: string; details?: any }, string>;
   revisions!: Table<NoteRevision, string>;
   srs_cards!: Table<SRSCard, string>;
+  sync_backups!: Table<SyncBackup, string>;
 
   constructor() {
     super('QalamNotesDB');
@@ -29,6 +30,9 @@ export class QalamDB extends Dexie {
     });
     this.version(4).stores({
       srs_cards: 'id, note_id, due_date, interval',
+    });
+    this.version(5).stores({
+      sync_backups: 'id, note_id, timestamp',
     });
   }
 }
@@ -201,6 +205,8 @@ export function cleanNoteForDb(note: Partial<Note> & { id?: string }): Note {
     is_kanban: Boolean(note.is_kanban),
     kanban_data: note.kanban_data || undefined,
     kanban_status: note.kanban_status || undefined,
+    base_remote_rev: typeof note.base_remote_rev === 'string' ? note.base_remote_rev : undefined,
+    conflict_original_id: typeof note.conflict_original_id === 'string' ? note.conflict_original_id : undefined,
   };
 }
 
@@ -328,6 +334,18 @@ db.tags.hook('creating', function (_primKey, obj) {
 
 
 
+export function getDefaultDeviceName(): string {
+  if (typeof navigator !== 'undefined') {
+    const ua = navigator.userAgent || '';
+    if (/android/i.test(ua)) return 'Android Device';
+    if (/iphone|ipad|ipod/i.test(ua)) return 'Apple Device';
+    if (/macintosh|mac os x/i.test(ua)) return 'Mac';
+    if (/windows/i.test(ua)) return 'Windows PC';
+    if (/linux/i.test(ua)) return 'Linux Device';
+  }
+  return 'Perangkat Ini';
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'qalam-dark',
   editor_mode: 'wysiwyg',
@@ -336,6 +354,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   date_format: 'DD/MM/YYYY',
   time_format: '24h',
   language: 'id',
+  device_name: getDefaultDeviceName(),
   sync: {
     target: 'disabled',
     auto_sync_interval: 15,
@@ -2393,3 +2412,69 @@ export async function saveSettings(settings: Partial<AppSettings>): Promise<AppS
   await db.settings.put({ key: 'app_settings', value: updated });
   return updated;
 }
+
+/**
+ * Saves a pre-sync or pre-overwrite snapshot to sync_backups table (capped at 20 entries)
+ */
+export async function saveSyncBackup(
+  snapshot: Note,
+  reason: SyncBackup['reason']
+): Promise<SyncBackup | null> {
+  if (!snapshot || !snapshot.id) return null;
+  try {
+    const backup: SyncBackup = {
+      id: `backup_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      note_id: snapshot.id,
+      note_title: snapshot.title || 'Untitled',
+      snapshot: { ...snapshot },
+      timestamp: Date.now(),
+      reason,
+    };
+    await db.sync_backups.put(backup);
+
+    const allBackups = await db.sync_backups.orderBy('timestamp').toArray();
+    if (allBackups.length > 20) {
+      const excess = allBackups.slice(0, allBackups.length - 20);
+      for (const b of excess) {
+        await db.sync_backups.delete(b.id);
+      }
+    }
+    return backup;
+  } catch (err) {
+    console.warn('Failed to save sync backup:', err);
+    return null;
+  }
+}
+
+/**
+ * Loads recent sync backups ordered by newest first
+ */
+export async function getSyncBackups(): Promise<SyncBackup[]> {
+  try {
+    return await db.sync_backups.orderBy('timestamp').reverse().toArray();
+  } catch (err) {
+    console.warn('Failed to load sync backups:', err);
+    return [];
+  }
+}
+
+/**
+ * Restores a note from a previous sync backup into active notes table
+ */
+export async function restoreSyncBackup(backupId: string): Promise<Note | null> {
+  try {
+    const backup = await db.sync_backups.get(backupId);
+    if (!backup || !backup.snapshot) return null;
+    const restoredNote = cleanNoteForDb({
+      ...backup.snapshot,
+      updated_time: Date.now(),
+      sync_status: 'pending',
+    });
+    await db.notes.put(restoredNote);
+    return restoredNote;
+  } catch (err) {
+    console.error('Failed to restore sync backup:', err);
+    return null;
+  }
+}
+

@@ -11,6 +11,9 @@ import {
   addDeletedSyncId,
   addDeletedSyncIds,
   removeDeletedSyncId,
+  saveSyncBackup,
+  getSettings,
+  getDefaultDeviceName,
 } from '../db';
 import type { Note, Folder, SyncConfig, Tag, GASConfig, E2EEConfig } from '../types';
 import {
@@ -41,6 +44,64 @@ export interface SyncStatus {
   itemsUploaded: number;
   itemsDownloaded: number;
   decryptionFailedCount?: number;
+  conflictsCount?: number;
+  conflictNoteIds?: string[];
+  folderTagConflictsCount?: number;
+}
+
+export interface SyncTransport {
+  listRemote: () => Promise<RemoteSyncFile[]>;
+  downloadRemote: (file: RemoteSyncFile) => Promise<string>;
+  uploadRemote: (filename: string, content: string) => Promise<void>;
+  deleteRemote: (filenameOrId: string) => Promise<void>;
+}
+
+/**
+ * Formats timestamps for conflict copy note titles: YYYY-MM-DD HH:mm
+ */
+export function formatConflictTimestamp(ts: number): string {
+  const d = new Date(ts);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
+}
+
+/**
+ * Computes deterministic SHA-256 hash (hex) of note content for conflict detection.
+ * Uses title + body + tags + folder_id, or ciphertext/iv/salt when encrypted.
+ */
+export async function computeNoteContentHash(note: Partial<Note>): Promise<string> {
+  let contentStr = '';
+  if (note.is_encrypted) {
+    const c = note.encrypted_data?.ciphertext || '';
+    const iv = note.encrypted_data?.iv || '';
+    const s = note.encrypted_data?.salt || '';
+    contentStr = `enc:${c}:${iv}:${s}`;
+  } else {
+    const normTitle = (note.title || '').trim();
+    const normBody = (note.body || '').replace(/\r\n/g, '\n').trim();
+    const tagsStr = (note.tags || []).map((t) => t.trim()).filter(Boolean).slice().sort().join(',');
+    const folderId = (note.folder_id || '').trim();
+    const kanbanStr = note.is_kanban && note.kanban_data ? JSON.stringify(note.kanban_data) : '';
+    contentStr = `${normTitle}\n${normBody}\n${tagsStr}\n${folderId}\n${note.is_todo ? '1' : '0'}\n${note.todo_completed || 0}\n${kanbanStr}`;
+  }
+  const enc = new TextEncoder();
+  const hashBuf = await crypto.subtle.digest('SHA-256', enc.encode(contentStr));
+  return Array.from(new Uint8Array(hashBuf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function localNoteSafeSpread(localNote: Note): Partial<Note> {
+  return {
+    id: localNote.id,
+    created_time: localNote.created_time,
+    order: localNote.order,
+    published_info: localNote.published_info,
+  };
 }
 
 /**
@@ -103,6 +164,7 @@ export function serializeNoteItem(
     if (note.text_direction) meta.text_direction = note.text_direction;
     if (note.order !== undefined) meta.order = note.order;
     if (note.is_kanban) meta.is_kanban = 1;
+    if (note.conflict_original_id) meta.conflict_original_id = note.conflict_original_id;
 
     // Client-Side E2EE Serialization:
     const activeE2EE = e2eeData || note.encrypted_data;
@@ -578,7 +640,7 @@ function safeDropboxArg(obj: any): string {
   );
 }
 
-interface RemoteSyncFile {
+export interface RemoteSyncFile {
   name: string;
   pathOrUrl: string;
 }
@@ -872,7 +934,8 @@ export function isSyncBlockedByKdfUpgrade(): boolean {
 export async function executeSync(
   syncConfig: SyncConfig,
   onProgress?: (status: SyncStatus) => void,
-  lang: 'id' | 'en' = 'id'
+  lang: 'id' | 'en' = 'id',
+  customTransport?: SyncTransport
 ): Promise<SyncStatus> {
   const startTime = Date.now();
   const isId = lang === 'id';
@@ -883,6 +946,9 @@ export async function executeSync(
     itemsUploaded: 0,
     itemsDownloaded: 0,
     decryptionFailedCount: 0,
+    conflictsCount: 0,
+    conflictNoteIds: [],
+    folderTagConflictsCount: 0,
   };
 
   if (isKdfUpgradeBlockingSync) {
@@ -904,7 +970,7 @@ export async function executeSync(
 
   if (onProgress) onProgress(status);
 
-  if (syncConfig.target === 'disabled') {
+  if (syncConfig.target === 'disabled' && !customTransport) {
     isGlobalSyncActive = false;
     status.inProgress = false;
     status.message = isId
@@ -923,7 +989,28 @@ export async function executeSync(
     let remoteFiles: RemoteSyncFile[] = [];
     let remoteIdMap = new Map<string, RemoteSyncFile>();
 
-    if (syncConfig.target === 'dropbox') {
+    if (customTransport) {
+      listRemote = customTransport.listRemote;
+      downloadRemote = customTransport.downloadRemote;
+      uploadRemote = async (filename: string, content: string) => {
+        await customTransport.uploadRemote(filename, content);
+        const lower = filename.replace(/\.md$/i, '').trim().toLowerCase();
+        if (!remoteIdMap.has(lower)) {
+          const entry = { name: filename, pathOrUrl: filename };
+          remoteIdMap.set(lower, entry);
+          remoteFiles.push(entry);
+        }
+      };
+      deleteRemote = async (filenameOrId: string) => {
+        const lower = filenameOrId.replace(/\.md$/i, '').trim().toLowerCase();
+        await customTransport.deleteRemote(filenameOrId);
+        remoteIdMap.delete(lower);
+        const idx = remoteFiles.findIndex(
+          (f) => f.name.replace(/\.md$/i, '').trim().toLowerCase() === lower
+        );
+        if (idx !== -1) remoteFiles.splice(idx, 1);
+      };
+    } else if (syncConfig.target === 'dropbox') {
       let token = syncConfig.dropbox.access_token;
       if (!token) {
         throw new Error(isId ? 'Token akses Dropbox belum diatur.' : 'Dropbox access token is missing.');
@@ -1181,16 +1268,294 @@ export async function executeSync(
     let downloadedCount = 0;
     let uploadedCount = 0;
     let decryptionFailedCount = 0;
+    let conflictsCount = 0;
+    let folderTagConflictsCount = 0;
+    const conflictNoteIds: string[] = [];
+
+    const appSettings = await getSettings();
+    const deviceName = (appSettings.device_name || '').trim() || getDefaultDeviceName();
+    const e2eeSalt = appSettings.e2ee?.salt || generateSalt();
+
+    // Helper: Parse a downloaded remote item into a normalized Note object + content hash
+    const buildRemoteNote = async (
+      itemId: string,
+      parsed: ReturnType<typeof parseSyncItem>,
+      localNote?: Note
+    ): Promise<{ remoteNote: Note; remoteHash: string; targetFolderId: string }> => {
+      const noteId = String(parsed.meta.id || itemId).trim();
+      const lowerNoteId = noteId.toLowerCase();
+
+      let attachmentsParsed: any = undefined;
+      if (parsed.meta.attachments) {
+        try {
+          attachmentsParsed = JSON.parse(parsed.meta.attachments);
+        } catch {}
+      }
+      const encryptedDataParsed = parsed.encryptedData || (() => {
+        if (parsed.meta.encrypted_data) {
+          try {
+            return JSON.parse(parsed.meta.encrypted_data);
+          } catch {}
+        }
+        return undefined;
+      })();
+
+      let publishedInfoParsed: any = undefined;
+      if (parsed.meta.published_info) {
+        try {
+          publishedInfoParsed = JSON.parse(parsed.meta.published_info);
+        } catch {}
+      } else if (parsed.meta.is_published === '1') {
+        publishedInfoParsed = {
+          is_published: true,
+          published_at: parseSyncTimestamp(parsed.meta.published_at) || Date.now(),
+          public_url: parsed.meta.public_url || '',
+          gas_url: parsed.meta.gas_url || '',
+        };
+      }
+
+      if (publishedInfoParsed && typeof publishedInfoParsed.gas_url === 'string' && publishedInfoParsed.gas_url.trim()) {
+        try {
+          const currentSettingRow = await db.settings.get('app_settings');
+          if (currentSettingRow?.value?.gas && !currentSettingRow.value.gas.web_app_url) {
+            currentSettingRow.value.gas.web_app_url = publishedInfoParsed.gas_url.trim();
+            await db.settings.put(currentSettingRow);
+          }
+        } catch {}
+      }
+
+      let targetFolderId = String(parsed.meta.parent_id || localNote?.folder_id || '').trim();
+      const lowerTarget = targetFolderId.toLowerCase();
+      const parentFolder = targetFolderId
+        ? localFoldersMap.get(lowerTarget) ||
+          Array.from(localFoldersMap.values()).find((f) => f.id.toLowerCase() === lowerTarget)
+        : undefined;
+
+      const isParentInvalidOrDeleted =
+        !parentFolder ||
+        parentFolder.is_deleted ||
+        deletedIdsSet.has(lowerTarget);
+
+      if (isParentInvalidOrDeleted) {
+        const activeFolder = Array.from(localFoldersMap.values()).find((f) => !f.is_deleted);
+        targetFolderId = activeFolder?.id || targetFolderId || 'folder-welcome-01';
+      }
+
+      let finalTitle = parsed.title || (parsed.body ? '' : (isId ? 'Catatan Tanpa Judul' : 'Untitled Note'));
+      let finalBody = parsed.body || '';
+      let finalAttachments = Array.isArray(attachmentsParsed)
+        ? attachmentsParsed
+        : ('attachments' in parsed.meta ? [] : (localNote?.attachments || []));
+      let finalTags = 'tags' in parsed.meta
+        ? parsed.meta.tags.split(',').map((t) => t.trim()).filter(Boolean)
+        : (localNote?.tags || []);
+      let finalIsKanban = parsed.meta.is_kanban === '1';
+      let finalKanbanData = undefined;
+      if (parsed.meta.kanban_data) {
+        try {
+          finalKanbanData = JSON.parse(parsed.meta.kanban_data);
+        } catch (kErr) {
+          console.warn(`[Sync] Malformed kanban_data in remote note ${noteId}:`, kErr);
+        }
+      }
+      const remoteUpdatedTime = parseSyncTimestamp(parsed.meta.updated_time);
+      const isRemoteEncrypted = parsed.meta.is_encrypted === '1';
+
+      if (isRemoteEncrypted && encryptedDataParsed?.ciphertext && encryptedDataParsed?.iv) {
+        const masterKey = getSessionMasterKey();
+        if (isVaultUnlocked() && masterKey) {
+          try {
+            const decrypted = await decryptNotePayloadFromSync(
+              encryptedDataParsed,
+              { id: noteId, updated_time: remoteUpdatedTime },
+              masterKey
+            );
+            if (decrypted.is_kanban !== undefined) finalIsKanban = decrypted.is_kanban;
+          } catch (decErr) {
+            console.warn(`Could not decrypt remote note ${noteId} with session key:`, decErr);
+            decryptionFailedCount++;
+          }
+        }
+        finalTitle = '';
+        finalBody = '';
+        finalTags = [];
+        finalAttachments = [];
+        finalKanbanData = undefined;
+      }
+
+      const rawRemoteNote: Note = cleanNoteForDb({
+        id: noteId,
+        folder_id: targetFolderId,
+        title: finalTitle,
+        body: finalBody,
+        body_html: '',
+        is_todo: parsed.meta.is_todo === '1',
+        todo_completed: Number(parsed.meta.todo_completed || 0),
+        todo_due: Number(parsed.meta.todo_due || 0),
+        tags: finalTags,
+        is_favorite: parsed.meta.is_favorite === '1',
+        is_pinned: parsed.meta.is_pinned === '1',
+        is_rtl: parsed.meta.is_rtl === '1',
+        text_direction:
+          (parsed.meta.text_direction as any) || (parsed.meta.is_rtl === '1' ? 'rtl' : 'ltr'),
+        is_deleted: parsed.meta.is_deleted === '1',
+        is_encrypted: isRemoteEncrypted,
+        encrypted_data: encryptedDataParsed || localNote?.encrypted_data,
+        published_info: publishedInfoParsed || localNote?.published_info,
+        attachments: finalAttachments,
+        created_time: parseSyncTimestamp(parsed.meta.created_time),
+        updated_time: remoteUpdatedTime,
+        sync_time: Date.now(),
+        sync_status: 'synced',
+        order: Number(parsed.meta.order || 0),
+        is_kanban: finalIsKanban,
+        kanban_data: finalKanbanData,
+        kanban_status: (parsed.meta.kanban_status as any) || undefined,
+        conflict_original_id: parsed.meta.conflict_original_id || undefined,
+      });
+
+      const remoteNote: Note = rawRemoteNote.is_encrypted
+        ? stripEncryptedNotePlaintext(rawRemoteNote)
+        : rawRemoteNote;
+      const remoteHash = await computeNoteContentHash(remoteNote);
+      remoteNote.base_remote_rev = remoteHash;
+
+      // Ensure localNotesMap key reference is tracked consistently
+      void lowerNoteId;
+      return { remoteNote, remoteHash, targetFolderId };
+    };
+
+    // Helper: Encrypt or prepare a note for upload, returning noteToSerialize & e2eeDataToUpload
+    const prepareNoteForUpload = async (
+      noteToPrep: Note
+    ): Promise<{ noteToSerialize: Note; e2eeDataToUpload: Note['encrypted_data'] } | null> => {
+      let e2eeDataToUpload = noteToPrep.encrypted_data;
+      let noteToSerialize = noteToPrep;
+
+      if (noteToPrep.is_encrypted) {
+        if (e2eeDataToUpload?.ciphertext && e2eeDataToUpload?.iv) {
+          // Reuse existing pre-encrypted ciphertext bound to note.id & note.updated_time
+        } else {
+          const masterKey = getSessionMasterKey();
+          if (isVaultUnlocked() && masterKey) {
+            const safeUpdatedTime =
+              noteToPrep.updated_time && noteToPrep.updated_time > 0 ? noteToPrep.updated_time : Date.now();
+            noteToSerialize = { ...noteToPrep, updated_time: safeUpdatedTime };
+            const freshEnc = await encryptNotePayloadForSync(noteToSerialize, e2eeSalt, masterKey);
+            e2eeDataToUpload = freshEnc;
+          } else {
+            console.warn(`Skipping note "${noteToPrep.id}" upload: Vault is locked and no ciphertext exists.`);
+            return null;
+          }
+        }
+      }
+      return { noteToSerialize, e2eeDataToUpload };
+    };
+
+    // Helper: Ensure 'konflik-sync' tag on an encrypted or plaintext note
+    const ensureConflictTagAndEncrypt = async (
+      sourceNote: Note,
+      targetId: string,
+      newTitle?: string,
+      newUpdatedTime?: number,
+      originalId?: string
+    ): Promise<Note | null> => {
+      const nowTs = newUpdatedTime || Date.now();
+      if (sourceNote.is_encrypted) {
+        const masterKey = getSessionMasterKey();
+        if (!isVaultUnlocked() || !masterKey) {
+          return null;
+        }
+        let plainTitle = sourceNote.title || '';
+        let plainBody = sourceNote.body || '';
+        let plainTags = Array.isArray(sourceNote.tags) ? [...sourceNote.tags] : [];
+        let plainAttachments = sourceNote.attachments || [];
+        let plainKanbanData = sourceNote.kanban_data;
+        let plainIsKanban = sourceNote.is_kanban;
+
+        if (sourceNote.encrypted_data?.ciphertext && sourceNote.encrypted_data?.iv) {
+          const decrypted = await decryptNotePayloadFromSync(
+            sourceNote.encrypted_data,
+            { id: sourceNote.id, updated_time: sourceNote.updated_time },
+            masterKey
+          );
+          plainTitle = decrypted.title || '';
+          plainBody = decrypted.body || '';
+          plainTags = Array.isArray(decrypted.tags) ? [...decrypted.tags] : [];
+          plainAttachments = decrypted.attachments || [];
+          plainKanbanData = decrypted.kanban_data;
+          if (decrypted.is_kanban !== undefined) plainIsKanban = decrypted.is_kanban;
+        }
+
+        if (!plainTags.includes('konflik-sync')) {
+          plainTags.push('konflik-sync');
+        }
+        const computedTitle =
+          newTitle !== undefined
+            ? newTitle
+            : `${plainTitle || (isId ? 'Catatan Tanpa Judul' : 'Untitled Note')}`;
+
+        const tempFullNote: Note = cleanNoteForDb({
+          ...sourceNote,
+          id: targetId,
+          title: computedTitle,
+          body: plainBody,
+          tags: plainTags,
+          attachments: plainAttachments,
+          is_kanban: plainIsKanban,
+          kanban_data: plainKanbanData,
+          is_deleted: false,
+          is_encrypted: true,
+          updated_time: nowTs,
+          conflict_original_id: originalId,
+          sync_time: nowTs,
+          sync_status: 'synced',
+        });
+
+        const encData = await encryptNotePayloadForSync(tempFullNote, e2eeSalt, masterKey);
+        const stripped = stripEncryptedNotePlaintext({
+          ...tempFullNote,
+          encrypted_data: encData,
+        });
+        stripped.base_remote_rev = await computeNoteContentHash(stripped);
+        return stripped;
+      } else {
+        const nextTags = Array.isArray(sourceNote.tags) ? [...sourceNote.tags] : [];
+        if (!nextTags.includes('konflik-sync')) {
+          nextTags.push('konflik-sync');
+        }
+        const computedTitle =
+          newTitle !== undefined
+            ? newTitle
+            : (sourceNote.title || (isId ? 'Catatan Tanpa Judul' : 'Untitled Note'));
+
+        const nextNote: Note = cleanNoteForDb({
+          ...sourceNote,
+          id: targetId,
+          title: computedTitle,
+          tags: nextTags,
+          is_deleted: false,
+          updated_time: nowTs,
+          conflict_original_id: originalId,
+          sync_time: nowTs,
+          sync_status: 'synced',
+        });
+        nextNote.base_remote_rev = await computeNoteContentHash(nextNote);
+        return nextNote;
+      }
+    };
 
     // =========================================================================
-    // STEP 3: UPLOAD LOCAL ITEMS & RECOGNIZE REMOTE DELETIONS (SYNC PROTOCOL)
-    // Local modifications on the active device are preserved and pushed to cloud.
-    // Items deleted on remote by another device are soft-deleted locally, never re-uploaded.
+    // STEP 3: UPLOAD LOCAL ITEMS, DETECT CONFLICTS & RECOGNIZE REMOTE DELETIONS
     // =========================================================================
 
-    // 3.0 Propagate permanently deleted tombstones to cloud
+    // 3.0 Propagate permanently deleted tombstones that are NO LONGER in localNotes/localFolders
     for (const delId of deletedIds) {
       const lower = delId.trim().toLowerCase();
+      if (localNotesMap.has(lower) || localFoldersMap.has(lower)) {
+        // Handled cleanly in 3a/3b with delete-vs-edit conflict detection
+        continue;
+      }
       handledLocalIds.add(lower);
       deletedIdsSet.add(lower);
       if (remoteIdMap.has(lower)) {
@@ -1213,7 +1578,6 @@ export async function executeSync(
       const existsOnRemote = remoteIdMap.has(lowerId);
 
       if (folder.is_deleted) {
-        // ALWAYS mark handled & deleted so Step 4 will NEVER resurrect or download this folder!
         handledLocalIds.add(lowerId);
         deletedIdsSet.add(lowerId);
         await addDeletedSyncId(folder.id);
@@ -1227,7 +1591,6 @@ export async function executeSync(
           }
         }
       } else if (!hasBeenSynced || isLocallyModified) {
-        // Brand new local folder OR modified locally: upload to remote
         handledLocalIds.add(lowerId);
 
         status.message = isId
@@ -1236,17 +1599,50 @@ export async function executeSync(
         if (onProgress) onProgress(status);
 
         try {
-          const content = serializeNoteItem(folder, 'folder');
-          await uploadRemote(`${folder.id}.md`, content);
-          uploadedCount++;
-          await db.folders.update(folder.id, { sync_time: Date.now(), sync_status: 'synced' });
+          let useLocalFolder = true;
+          if (existsOnRemote && hasBeenSynced) {
+            try {
+              const rf = remoteIdMap.get(lowerId)!;
+              const rawRf = await downloadRemote(rf);
+              const parsedRf = parseSyncItem(rawRf);
+              if (parsedRf.type === 'folder') {
+                const remoteUpdated = parseSyncTimestamp(parsedRf.meta.updated_time);
+                const remoteTitle = (parsedRf.title || parsedRf.meta.title || parsedRf.meta.name || '').trim();
+                const remoteIsDeleted = parsedRf.meta.is_deleted === '1';
+                if (remoteUpdated > (folder.sync_time || 0) && (remoteTitle !== folder.title || remoteIsDeleted)) {
+                  folderTagConflictsCount++;
+                  if (remoteUpdated > folder.updated_time && !remoteIsDeleted) {
+                    const safeFolder = cleanFolderForDb({
+                      ...folder,
+                      title: remoteTitle || folder.title,
+                      parent_id: String(parsedRf.meta.parent_id || '').trim(),
+                      updated_time: remoteUpdated,
+                      order: Number(parsedRf.meta.order || folder.order || 0),
+                      sync_time: Date.now(),
+                      sync_status: 'synced',
+                    });
+                    await db.folders.put(safeFolder);
+                    localFoldersMap.set(lowerId, safeFolder);
+                    downloadedCount++;
+                    useLocalFolder = false;
+                  }
+                }
+              }
+            } catch {}
+          }
+
+          if (useLocalFolder) {
+            const content = serializeNoteItem(folder, 'folder');
+            await uploadRemote(`${folder.id}.md`, content);
+            uploadedCount++;
+            await db.folders.update(folder.id, { sync_time: Date.now(), sync_status: 'synced' });
+          }
         } catch (e: any) {
           const errDetail = e?.message || String(e);
           console.warn(`Could not upload folder ${folder.id}:`, errDetail);
           syncErrors.push(`Folder "${folder.title}": ${errDetail}`);
         }
       } else if (hasBeenSynced && !existsOnRemote && remoteFiles.length > 0) {
-        // REMOTE DELETION: Previously synced folder was deleted on the remote server by another device!
         handledLocalIds.add(lowerId);
         deletedIdsSet.add(lowerId);
         await addDeletedSyncId(folder.id);
@@ -1254,78 +1650,321 @@ export async function executeSync(
       }
     }
 
-    // 3b. Upload Local Notes (New, Pending Edits, Modified, or Trashed)
+    // 3b. Process Local Notes (Conflicts, Uploads, Deletes)
     for (const note of localNotes) {
       const lowerId = note.id.trim().toLowerCase();
       const hasBeenSynced = typeof note.sync_time === 'number' && note.sync_time > 0;
       const hasLocalPendingEdits = note.sync_status === 'pending';
       const isLocallyModified = !hasBeenSynced || note.updated_time > (note.sync_time || 0);
+      const localChanged = hasLocalPendingEdits || isLocallyModified;
       const existsOnRemote = remoteIdMap.has(lowerId);
 
+      // Case 1: Locally Deleted Note -> Check Delete vs Remote Edit Conflict!
       if (note.is_deleted) {
-        // ALWAYS mark handled & deleted so Step 4 will NEVER download or resurrect this note!
-        handledLocalIds.add(lowerId);
-        deletedIdsSet.add(lowerId);
-        await addDeletedSyncId(note.id);
-
-        if (hasLocalPendingEdits || isLocallyModified || existsOnRemote) {
+        if (existsOnRemote) {
           try {
-            await deleteRemote(note.id);
-            await db.notes.update(note.id, { sync_time: Date.now(), sync_status: 'synced' });
-          } catch (e: any) {
-            console.warn(`Could not delete remote note ${note.id}:`, e);
-          }
-        }
-      } else if (!hasBeenSynced || hasLocalPendingEdits || isLocallyModified) {
-        // Brand new local note OR modified locally: upload to remote
-        handledLocalIds.add(lowerId);
+            const rf = remoteIdMap.get(lowerId)!;
+            const rawRemote = await downloadRemote(rf);
+            const parsedRemote = parseSyncItem(rawRemote);
+            if (parsedRemote.type === 'note') {
+              const { remoteNote, remoteHash } = await buildRemoteNote(rf.name.replace(/\.md$/i, ''), parsedRemote, note);
+              const remoteEditedSinceSync =
+                !remoteNote.is_deleted &&
+                (note.base_remote_rev
+                  ? remoteHash !== note.base_remote_rev
+                  : remoteNote.updated_time > (note.sync_time || 0));
 
-        status.message = isId
-          ? `Mengunggah catatan "${(note.title || '').slice(0, 24)}"...`
-          : `Uploading note "${(note.title || '').slice(0, 24)}"...`;
-        if (onProgress) onProgress(status);
+              if (remoteEditedSinceSync) {
+                // EDIT vs DELETE CONFLICT: Never delete! Restore with 'konflik-sync' tag
+                await saveSyncBackup(note, 'conflict_remote_delete');
+                deletedIdsSet.delete(lowerId);
+                await removeDeletedSyncId(note.id);
+                handledLocalIds.add(lowerId);
 
-        try {
-          const parentFolder = localFolders.find((f) => f.id === note.folder_id);
-          let e2eeDataToUpload = note.encrypted_data;
-          let noteToSerialize = note;
+                const taggedRestored = await ensureConflictTagAndEncrypt(remoteNote, note.id);
+                if (taggedRestored) {
+                  await db.notes.put(taggedRestored);
+                  localNotesMap.set(lowerId, taggedRestored);
+                  const prep = await prepareNoteForUpload(taggedRestored);
+                  if (prep) {
+                    const pFolder = localFolders.find((f) => f.id === taggedRestored.folder_id);
+                    const serialized = serializeNoteItem(prep.noteToSerialize, 'note', pFolder?.title, prep.e2eeDataToUpload);
+                    await uploadRemote(`${note.id}.md`, serialized);
+                    uploadedCount++;
+                  }
+                } else {
+                  const fallbackRestored: Note = cleanNoteForDb({
+                    ...remoteNote,
+                    is_deleted: false,
+                    tags: remoteNote.is_encrypted ? [] : Array.from(new Set([...(remoteNote.tags || []), 'konflik-sync'])),
+                    sync_time: Date.now(),
+                    sync_status: 'synced',
+                    base_remote_rev: remoteHash,
+                  });
+                  const stored = fallbackRestored.is_encrypted
+                    ? stripEncryptedNotePlaintext(fallbackRestored)
+                    : fallbackRestored;
+                  await db.notes.put(stored);
+                  localNotesMap.set(lowerId, stored);
+                }
 
-          if (note.is_encrypted) {
-            if (e2eeDataToUpload?.ciphertext && e2eeDataToUpload?.iv) {
-              // Encrypted DB rows strip plaintext; reuse the pre-encrypted ciphertext bound to note.id & note.updated_time
-            } else {
-              const masterKey = getSessionMasterKey();
-              if (isVaultUnlocked() && masterKey) {
-                const currentSettings = await db.settings.get('app_settings');
-                const salt = currentSettings?.value?.e2ee?.salt || generateSalt();
-                const safeUpdatedTime = note.updated_time && note.updated_time > 0 ? note.updated_time : Date.now();
-                noteToSerialize = { ...note, updated_time: safeUpdatedTime };
-                const freshEnc = await encryptNotePayloadForSync(noteToSerialize, salt, masterKey);
-                e2eeDataToUpload = freshEnc;
-                await db.notes.put(
-                  stripEncryptedNotePlaintext({
-                    ...noteToSerialize,
-                    encrypted_data: freshEnc,
-                  })
-                );
-              } else {
-                console.warn(`Skipping note "${note.id}" upload: Vault is locked and no ciphertext exists.`);
+                conflictsCount++;
+                conflictNoteIds.push(note.id);
+                downloadedCount++;
                 continue;
               }
             }
+
+            // No remote edit conflict: safe to delete remote
+            handledLocalIds.add(lowerId);
+            deletedIdsSet.add(lowerId);
+            await addDeletedSyncId(note.id);
+            await deleteRemote(note.id);
+            await db.notes.update(note.id, { sync_time: Date.now(), sync_status: 'synced' });
+          } catch (e: any) {
+            const errDetail = e?.message || String(e);
+            console.warn(`Error resolving deleted note ${note.id}:`, errDetail);
+            syncErrors.push(`Hapus "${(note.title || note.id).slice(0, 24)}": ${errDetail}`);
+          }
+        } else {
+          handledLocalIds.add(lowerId);
+          deletedIdsSet.add(lowerId);
+          await addDeletedSyncId(note.id);
+          if (hasLocalPendingEdits || isLocallyModified) {
+            await db.notes.update(note.id, { sync_time: Date.now(), sync_status: 'synced' });
+          }
+        }
+        continue;
+      }
+
+      // Case 2: Active Note Modified Locally
+      if (!hasBeenSynced || localChanged) {
+        status.message = isId
+          ? `Memeriksa & mengunggah catatan "${(note.title || '').slice(0, 24)}"...`
+          : `Checking & uploading note "${(note.title || '').slice(0, 24)}"...`;
+        if (onProgress) onProgress(status);
+
+        try {
+          // 2a. Local was edited after syncing, but remote file no longer exists -> Edit vs Remote Delete!
+          if (hasBeenSynced && note.base_remote_rev && !existsOnRemote && remoteFiles.length > 0) {
+            await saveSyncBackup(note, 'conflict_remote_delete');
+            deletedIdsSet.delete(lowerId);
+            await removeDeletedSyncId(note.id);
+            handledLocalIds.add(lowerId);
+
+            const taggedAlive = await ensureConflictTagAndEncrypt(note, note.id);
+            const noteToSave = taggedAlive || cleanNoteForDb({
+              ...note,
+              is_deleted: false,
+              tags: note.is_encrypted ? [] : Array.from(new Set([...(note.tags || []), 'konflik-sync'])),
+              sync_time: Date.now(),
+              sync_status: 'synced',
+            });
+            const prep = await prepareNoteForUpload(noteToSave);
+            if (!prep) continue;
+            const pFolder = localFolders.find((f) => f.id === noteToSave.folder_id);
+            const content = serializeNoteItem(prep.noteToSerialize, 'note', pFolder?.title, prep.e2eeDataToUpload);
+            await uploadRemote(`${note.id}.md`, content);
+            const newHash = await computeNoteContentHash({
+              ...prep.noteToSerialize,
+              encrypted_data: prep.e2eeDataToUpload,
+            });
+            const stored = noteToSave.is_encrypted
+              ? stripEncryptedNotePlaintext({ ...noteToSave, encrypted_data: prep.e2eeDataToUpload, base_remote_rev: newHash, sync_time: Date.now(), sync_status: 'synced' })
+              : { ...noteToSave, base_remote_rev: newHash, sync_time: Date.now(), sync_status: 'synced' as const };
+            await db.notes.put(stored);
+            localNotesMap.set(lowerId, stored);
+            uploadedCount++;
+            conflictsCount++;
+            conflictNoteIds.push(note.id);
+            continue;
           }
 
-          const content = serializeNoteItem(noteToSerialize, 'note', parentFolder?.title, e2eeDataToUpload);
+          // 2b. Remote file exists AND local already had a base_remote_rev -> Check for remote changes!
+          if (existsOnRemote && note.base_remote_rev) {
+            const rf = remoteIdMap.get(lowerId)!;
+            const rawRemote = await downloadRemote(rf);
+            const parsedRemote = parseSyncItem(rawRemote);
+
+            if (parsedRemote.type === 'note') {
+              const { remoteNote, remoteHash } = await buildRemoteNote(rf.name.replace(/\.md$/i, ''), parsedRemote, note);
+              const prepLocal = await prepareNoteForUpload(note);
+              if (!prepLocal) continue;
+
+              const localPreparedNote: Note = note.is_encrypted
+                ? stripEncryptedNotePlaintext({ ...prepLocal.noteToSerialize, encrypted_data: prepLocal.e2eeDataToUpload })
+                : prepLocal.noteToSerialize;
+              const localHash = await computeNoteContentHash(localPreparedNote);
+
+              // Subcase: Remote soft-deleted while local edited -> Edit vs Delete Conflict!
+              if (remoteNote.is_deleted) {
+                await saveSyncBackup(note, 'conflict_remote_delete');
+                handledLocalIds.add(lowerId);
+                const taggedNote = await ensureConflictTagAndEncrypt(note, note.id);
+                const finalNote = taggedNote || cleanNoteForDb({
+                  ...note,
+                  is_deleted: false,
+                  tags: note.is_encrypted ? [] : Array.from(new Set([...(note.tags || []), 'konflik-sync'])),
+                  sync_time: Date.now(),
+                  sync_status: 'synced',
+                });
+                const finalPrep = await prepareNoteForUpload(finalNote);
+                if (!finalPrep) continue;
+                const pFolder = localFolders.find((f) => f.id === finalNote.folder_id);
+                const content = serializeNoteItem(finalPrep.noteToSerialize, 'note', pFolder?.title, finalPrep.e2eeDataToUpload);
+                await uploadRemote(`${note.id}.md`, content);
+                const newHash = await computeNoteContentHash({
+                  ...finalPrep.noteToSerialize,
+                  encrypted_data: finalPrep.e2eeDataToUpload,
+                });
+                const stored = finalNote.is_encrypted
+                  ? stripEncryptedNotePlaintext({ ...finalNote, encrypted_data: finalPrep.e2eeDataToUpload, base_remote_rev: newHash, sync_time: Date.now(), sync_status: 'synced' })
+                  : { ...finalNote, base_remote_rev: newHash, sync_time: Date.now(), sync_status: 'synced' as const };
+                await db.notes.put(stored);
+                localNotesMap.set(lowerId, stored);
+                uploadedCount++;
+                conflictsCount++;
+                conflictNoteIds.push(note.id);
+                continue;
+              }
+
+              // Subcase: Identical content on both sides -> Synced cleanly without conflict or upload
+              if (localHash === remoteHash) {
+                handledLocalIds.add(lowerId);
+                await db.notes.update(note.id, {
+                  sync_time: Date.now(),
+                  sync_status: 'synced',
+                  base_remote_rev: remoteHash,
+                });
+                continue;
+              }
+
+              // Subcase: Remote ALSO changed (remoteHash !== base_remote_rev) -> CONFLICT COPY RESOLUTION!
+              if (remoteHash !== note.base_remote_rev) {
+                handledLocalIds.add(lowerId);
+
+                if (note.is_encrypted && (!isVaultUnlocked() || !getSessionMasterKey())) {
+                  // Cannot decrypt to re-bind conflict copy ID under locked vault; keep pending safely
+                  syncErrors.push(
+                    isId
+                      ? `Konflik pada catatan terenkripsi "${note.id}": buka brankas untuk menyelesaikannya.`
+                      : `Conflict on encrypted note "${note.id}": unlock vault to resolve.`
+                  );
+                  continue;
+                }
+
+                // 1. Save backup snapshot of local note before overwriting original ID with remote version
+                await saveSyncBackup(
+                  note.is_encrypted ? stripEncryptedNotePlaintext(note) : note,
+                  'conflict_remote_overwrite'
+                );
+
+                // 2. Keep REMOTE version on the original note ID
+                const rawRemoteMerged = cleanNoteForDb({
+                  ...localNoteSafeSpread(note),
+                  ...remoteNote,
+                  id: note.id,
+                  sync_time: Date.now(),
+                  sync_status: 'synced',
+                  base_remote_rev: remoteHash,
+                });
+                const remoteToStore = rawRemoteMerged.is_encrypted
+                  ? stripEncryptedNotePlaintext(rawRemoteMerged)
+                  : rawRemoteMerged;
+                await db.notes.put(remoteToStore);
+                localNotesMap.set(lowerId, remoteToStore);
+                downloadedCount++;
+
+                // 3. Save LOCAL version as a new conflict copy note + upload it immediately
+                const conflictNow = Date.now();
+                const conflictId = `note-${conflictNow}-${Math.random().toString(36).substring(2, 7)}`;
+                let baseLocalTitle = note.title || '';
+                if (note.is_encrypted && note.encrypted_data?.ciphertext && note.encrypted_data?.iv && getSessionMasterKey()) {
+                  try {
+                    const dec = await decryptNotePayloadFromSync(
+                      note.encrypted_data,
+                      { id: note.id, updated_time: note.updated_time },
+                      getSessionMasterKey()!
+                    );
+                    baseLocalTitle = dec.title || '';
+                  } catch {}
+                }
+                const conflictTitle = `${baseLocalTitle || (isId ? 'Catatan Tanpa Judul' : 'Untitled Note')} (konflik ${formatConflictTimestamp(conflictNow)} - ${deviceName})`;
+
+                const conflictCopyNote = await ensureConflictTagAndEncrypt(
+                  note,
+                  conflictId,
+                  conflictTitle,
+                  conflictNow,
+                  note.id
+                );
+
+                if (conflictCopyNote) {
+                  handledLocalIds.add(conflictId.toLowerCase());
+                  const cPrep = await prepareNoteForUpload(conflictCopyNote);
+                  if (cPrep) {
+                    const pFolder = localFolders.find((f) => f.id === conflictCopyNote.folder_id);
+                    const cSerialized = serializeNoteItem(cPrep.noteToSerialize, 'note', pFolder?.title, cPrep.e2eeDataToUpload);
+                    await uploadRemote(`${conflictId}.md`, cSerialized);
+                    const cHash = await computeNoteContentHash({
+                      ...cPrep.noteToSerialize,
+                      encrypted_data: cPrep.e2eeDataToUpload,
+                    });
+                    const cStored = conflictCopyNote.is_encrypted
+                      ? stripEncryptedNotePlaintext({ ...conflictCopyNote, encrypted_data: cPrep.e2eeDataToUpload, base_remote_rev: cHash })
+                      : { ...conflictCopyNote, base_remote_rev: cHash };
+                    await db.notes.put(cStored);
+                    localNotesMap.set(conflictId.toLowerCase(), cStored);
+                    uploadedCount++;
+                  }
+                  conflictsCount++;
+                  conflictNoteIds.push(conflictId);
+                }
+                continue;
+              }
+              // Otherwise remoteHash === base_remote_rev (only local changed): proceed to normal upload below!
+            }
+          }
+
+          // 2c. Normal upload (brand new note, legacy note without base_remote_rev, or remote unchanged)
+          handledLocalIds.add(lowerId);
+          const prep = await prepareNoteForUpload(note);
+          if (!prep) continue;
+
+          const parentFolder = localFolders.find((f) => f.id === note.folder_id);
+          const content = serializeNoteItem(prep.noteToSerialize, 'note', parentFolder?.title, prep.e2eeDataToUpload);
           await uploadRemote(`${note.id}.md`, content);
           uploadedCount++;
-          await db.notes.update(note.id, { sync_time: Date.now(), sync_status: 'synced' });
+
+          const newHash = await computeNoteContentHash({
+            ...prep.noteToSerialize,
+            encrypted_data: prep.e2eeDataToUpload,
+          });
+          const updatedStored = note.is_encrypted
+            ? stripEncryptedNotePlaintext({
+                ...prep.noteToSerialize,
+                encrypted_data: prep.e2eeDataToUpload,
+                sync_time: Date.now(),
+                sync_status: 'synced',
+                base_remote_rev: newHash,
+              })
+            : {
+                ...prep.noteToSerialize,
+                sync_time: Date.now(),
+                sync_status: 'synced' as const,
+                base_remote_rev: newHash,
+              };
+          await db.notes.put(updatedStored);
+          localNotesMap.set(lowerId, updatedStored);
         } catch (e: any) {
+          // Do NOT alter note.sync_status when upload/download fails midway
           const errDetail = e?.message || String(e);
-          console.warn(`Could not upload note ${note.id}:`, errDetail);
+          console.warn(`Could not sync local note ${note.id}:`, errDetail);
           syncErrors.push(`Catatan "${(note.title || note.id).slice(0, 24)}": ${errDetail}`);
         }
       } else if (hasBeenSynced && !existsOnRemote && remoteFiles.length > 0) {
-        // REMOTE DELETION: Previously synced note was deleted on the remote server by another device!
+        // REMOTE DELETION: Previously synced note was deleted on remote by another device (no local edits)
+        await saveSyncBackup(note, 'remote_update');
         handledLocalIds.add(lowerId);
         deletedIdsSet.add(lowerId);
         await addDeletedSyncId(note.id);
@@ -1352,7 +1991,6 @@ export async function executeSync(
 
     // =========================================================================
     // STEP 4: DOWNLOAD REMAINING REMOTE FILES (CREATED/MODIFIED ON OTHER DEVICES)
-    // Only downloads files that were NOT just modified and uploaded on this device.
     // =========================================================================
     if (remoteFiles.length > 0) {
       status.message = isId
@@ -1373,7 +2011,6 @@ export async function executeSync(
         const itemId = rf.name.replace(/\.md$/i, '').trim();
         const lowerId = itemId.toLowerCase();
 
-        // Skip items already handled during upload or marked as deleted tombstones
         if (handledLocalIds.has(lowerId) || deletedIdsSet.has(lowerId)) {
           if (deletedIdsSet.has(lowerId)) {
             try {
@@ -1387,7 +2024,6 @@ export async function executeSync(
           const rawContent = await downloadRemote(rf);
           const parsed = parseSyncItem(rawContent);
 
-          // Skip unknown/auxiliary types (resource metadata, note-tags, revisions, etc.)
           if (parsed.type === 'unknown') {
             continue;
           }
@@ -1410,7 +2046,7 @@ export async function executeSync(
         }
       }
 
-      // 4a. Process Remote Folders FIRST so notebooks exist before notes reference them
+      // 4a. Process Remote Folders FIRST
       const remoteFoldersList = downloadedItems.filter((x) => x.parsed.type === 'folder');
       for (const item of remoteFoldersList) {
         const { itemId, parsed } = item;
@@ -1444,7 +2080,6 @@ export async function executeSync(
           order: Number(parsed.meta.order || 0),
         });
 
-        // Case-insensitive lookup of localFolder
         const localFolder =
           localFoldersMap.get(lowerFolderId) ||
           localFoldersMap.get(lowerId) ||
@@ -1457,7 +2092,6 @@ export async function executeSync(
           deletedIdsSet.has(lowerId) ||
           deletedIdsSet.has(lowerFolderId)
         ) {
-          // Local folder was deleted on this device or tombstoned: NEVER resurrect from cloud
           try {
             await deleteRemote(itemId);
           } catch {}
@@ -1465,30 +2099,28 @@ export async function executeSync(
         }
 
         if (!localFolder) {
-          // Brand new folder created on another device
           if (!remoteFolder.is_deleted) {
             await db.folders.put(remoteFolder);
             localFoldersMap.set(remoteFolder.id.toLowerCase(), remoteFolder);
             downloadedCount++;
           }
         } else {
-          // Existing local folder: NEVER overwrite if local has pending edits or changes
           const isLocalPending =
             localFolder.sync_status === 'pending' ||
             !localFolder.sync_time ||
             localFolder.updated_time > (localFolder.sync_time || 0);
 
           if (isLocalPending) {
-            // Local active device changes ALWAYS win!
+            if (remoteFolder.updated_time > (localFolder.sync_time || 0) && remoteFolder.title !== localFolder.title) {
+              folderTagConflictsCount++;
+            }
             continue;
           }
 
           if (localFolder.is_deleted) {
-            // Local folder was deleted on this device: NEVER resurrect from cloud
             continue;
           }
 
-          // Overwrite ONLY if remote is strictly newer than local
           if (remoteFolder.updated_time > (localFolder.updated_time || 0)) {
             if (remoteFolder.is_deleted) {
               await db.folders.update(localFolder.id, {
@@ -1530,7 +2162,14 @@ export async function executeSync(
         });
 
         const localTag = localTagsMap.get(tagId) || localTagsMap.get(itemId);
-        if (!localTag || remoteTag.updated_time > (localTag.updated_time || 0)) {
+        if (!localTag) {
+          await db.tags.put(remoteTag);
+          localTagsMap.set(remoteTag.id, remoteTag);
+          downloadedCount++;
+        } else if (remoteTag.updated_time > (localTag.updated_time || 0)) {
+          if (remoteTag.title !== localTag.title) {
+            folderTagConflictsCount++;
+          }
           await db.tags.put(remoteTag);
           localTagsMap.set(remoteTag.id, remoteTag);
           downloadedCount++;
@@ -1560,46 +2199,6 @@ export async function executeSync(
           continue;
         }
 
-        let attachmentsParsed: any = undefined;
-        if (parsed.meta.attachments) {
-          try {
-            attachmentsParsed = JSON.parse(parsed.meta.attachments);
-          } catch {}
-        }
-        const encryptedDataParsed = parsed.encryptedData || (() => {
-          if (parsed.meta.encrypted_data) {
-            try {
-              return JSON.parse(parsed.meta.encrypted_data);
-            } catch {}
-          }
-          return undefined;
-        })();
-
-        let publishedInfoParsed: any = undefined;
-        if (parsed.meta.published_info) {
-          try {
-            publishedInfoParsed = JSON.parse(parsed.meta.published_info);
-          } catch {}
-        } else if (parsed.meta.is_published === '1') {
-          publishedInfoParsed = {
-            is_published: true,
-            published_at: parseSyncTimestamp(parsed.meta.published_at) || Date.now(),
-            public_url: parsed.meta.public_url || '',
-            gas_url: parsed.meta.gas_url || '',
-          };
-        }
-
-        // If remote published note contains a valid GAS URL and current local setting is empty, auto-populate it
-        if (publishedInfoParsed && typeof publishedInfoParsed.gas_url === 'string' && publishedInfoParsed.gas_url.trim()) {
-          try {
-            const currentSettingRow = await db.settings.get('app_settings');
-            if (currentSettingRow?.value?.gas && !currentSettingRow.value.gas.web_app_url) {
-              currentSettingRow.value.gas.web_app_url = publishedInfoParsed.gas_url.trim();
-              await db.settings.put(currentSettingRow);
-            }
-          } catch {}
-        }
-
         const localNote =
           localNotesMap.get(lowerNoteId) ||
           localNotesMap.get(lowerId) ||
@@ -1607,154 +2206,74 @@ export async function executeSync(
             (n) => n.id.toLowerCase() === lowerNoteId || n.id.toLowerCase() === lowerId
           );
 
-        // Verify parent notebook strictly:
-        // Never synthesize or resurrect a notebook from note parent_id!
-        let targetFolderId = String(parsed.meta.parent_id || localNote?.folder_id || '').trim();
-        const lowerTarget = targetFolderId.toLowerCase();
-        const parentFolder = targetFolderId
-          ? localFoldersMap.get(lowerTarget) ||
-            Array.from(localFoldersMap.values()).find((f) => f.id.toLowerCase() === lowerTarget)
-          : undefined;
-
-        // Is parent notebook invalid, deleted, tombstoned, or missing?
-        const isParentInvalidOrDeleted =
-          !parentFolder ||
-          parentFolder.is_deleted ||
-          deletedIdsSet.has(lowerTarget) ||
-          handledLocalIds.has(lowerTarget);
-
-        if (isParentInvalidOrDeleted) {
-          // If the parent notebook does not exist or was deleted, NEVER recreate it.
-          // Assign note to the first active notebook
-          const activeFolder = Array.from(localFoldersMap.values()).find((f) => !f.is_deleted);
-          targetFolderId = activeFolder?.id || 'folder-welcome-01';
-        }
-
-        let finalTitle = parsed.title || (isId ? 'Catatan Tanpa Judul' : 'Untitled Note');
-        let finalBody = parsed.body || '';
-        let finalAttachments = Array.isArray(attachmentsParsed) ? attachmentsParsed : (localNote?.attachments || []);
-        let finalTags = parsed.meta.tags
-          ? parsed.meta.tags.split(',').map((t) => t.trim()).filter(Boolean)
-          : (localNote?.tags || []);
-        let finalIsKanban = parsed.meta.is_kanban === '1';
-        let finalKanbanData = undefined;
-        if (parsed.meta.kanban_data) {
-          try {
-            finalKanbanData = JSON.parse(parsed.meta.kanban_data);
-          } catch (kErr) {
-            console.warn(`[Sync] Malformed kanban_data in remote note ${noteId}:`, kErr);
-          }
-        }
-        const remoteUpdatedTime = parseSyncTimestamp(parsed.meta.updated_time);
-        const isRemoteEncrypted = parsed.meta.is_encrypted === '1';
-
-        if (isRemoteEncrypted && encryptedDataParsed?.ciphertext && encryptedDataParsed?.iv) {
-          const masterKey = getSessionMasterKey();
-          if (isVaultUnlocked() && masterKey) {
-            try {
-              const decrypted = await decryptNotePayloadFromSync(
-                encryptedDataParsed,
-                { id: noteId, updated_time: remoteUpdatedTime },
-                masterKey
-              );
-              if (decrypted.is_kanban !== undefined) finalIsKanban = decrypted.is_kanban;
-            } catch (decErr) {
-              console.warn(`Could not decrypt remote note ${noteId} with session key:`, decErr);
-              decryptionFailedCount++;
-            }
-          }
-          // Never store plaintext for encrypted notes in IndexedDB
-          finalTitle = '';
-          finalBody = '';
-          finalTags = [];
-          finalAttachments = [];
-          finalKanbanData = undefined;
-        }
-
-        const rawRemoteNote: Note = cleanNoteForDb({
-          id: noteId,
-          folder_id: targetFolderId,
-          title: finalTitle,
-          body: finalBody,
-          body_html: '',
-          is_todo: parsed.meta.is_todo === '1',
-          todo_completed: Number(parsed.meta.todo_completed || 0),
-          todo_due: Number(parsed.meta.todo_due || 0),
-          tags: finalTags,
-          is_favorite: parsed.meta.is_favorite === '1',
-          is_pinned: parsed.meta.is_pinned === '1',
-          is_rtl: parsed.meta.is_rtl === '1',
-          text_direction:
-            (parsed.meta.text_direction as any) || (parsed.meta.is_rtl === '1' ? 'rtl' : 'ltr'),
-          is_deleted: parsed.meta.is_deleted === '1',
-          is_encrypted: isRemoteEncrypted,
-          encrypted_data: encryptedDataParsed || localNote?.encrypted_data,
-          published_info: publishedInfoParsed || localNote?.published_info,
-          attachments: finalAttachments,
-          created_time: parseSyncTimestamp(parsed.meta.created_time),
-          updated_time: remoteUpdatedTime,
-          sync_time: Date.now(),
-          sync_status: 'synced',
-          order: Number(parsed.meta.order || 0),
-          is_kanban: finalIsKanban,
-          kanban_data: finalKanbanData,
-          kanban_status: (parsed.meta.kanban_status as any) || undefined,
-        });
-        const remoteNote: Note = rawRemoteNote.is_encrypted
-          ? stripEncryptedNotePlaintext(rawRemoteNote)
-          : rawRemoteNote;
+        const { remoteNote, remoteHash, targetFolderId } = await buildRemoteNote(itemId, parsed, localNote);
 
         if (!localNote) {
           // Brand new note from remote storage
           if (!remoteNote.is_deleted && !deletedIdsSet.has(lowerId) && !deletedIdsSet.has(lowerNoteId)) {
             await db.notes.put(remoteNote);
-            localNotesMap.set(remoteNote.id, remoteNote);
+            localNotesMap.set(remoteNote.id.toLowerCase(), remoteNote);
             downloadedCount++;
           }
         } else {
-          // Existing local note: NEVER overwrite if local has pending edits or changes
-          const isLocalPending =
-            localNote.sync_status === 'pending' ||
-            !localNote.sync_time ||
-            localNote.updated_time > (localNote.sync_time || 0);
+          // Local note was NOT modified (all local changes were already reconciled in Step 3b)
+          const localHash = await computeNoteContentHash(localNote);
 
-          if (isLocalPending) {
-            // Local active device changes ALWAYS win!
-            continue;
-          }
+          const hasBase = typeof localNote.base_remote_rev === 'string' && localNote.base_remote_rev.length > 0;
+          const remoteChanged = hasBase
+            ? (remoteHash !== localNote.base_remote_rev || remoteNote.is_deleted !== localNote.is_deleted)
+            : (remoteHash !== localHash || remoteNote.updated_time > (localNote.updated_time || 0));
 
-          if (localNote.is_deleted) {
-            // Local note was deleted on this device (moved to trash): NEVER resurrect from cloud
-            continue;
-          }
-
-          // Overwrite ONLY if remote is strictly newer than local
-          if (remoteNote.updated_time > (localNote.updated_time || 0)) {
-            if (remoteNote.is_deleted) {
+          if (!remoteChanged) {
+            if (!hasBase || localNote.sync_status !== 'synced') {
               await db.notes.update(localNote.id, {
-                is_deleted: true,
-                updated_time: remoteNote.updated_time,
                 sync_time: Date.now(),
                 sync_status: 'synced',
+                base_remote_rev: remoteHash,
               });
-            } else {
-              const rawMerged = cleanNoteForDb({
-                ...localNote,
-                ...remoteNote,
-                folder_id: targetFolderId,
-                sync_time: Date.now(),
-                sync_status: 'synced',
-              });
-              const mergedNote = rawMerged.is_encrypted
-                ? stripEncryptedNotePlaintext(rawMerged)
-                : rawMerged;
-              await db.notes.put(mergedNote);
-              localNotesMap.set(mergedNote.id, mergedNote);
             }
-            downloadedCount++;
-          } else if (remoteNote.updated_time === localNote.updated_time && localNote.sync_status !== 'synced') {
-            await db.notes.update(localNote.id, { sync_time: Date.now(), sync_status: 'synced' });
+            continue;
           }
+
+          if (remoteHash === localHash && remoteNote.is_deleted === localNote.is_deleted) {
+            await db.notes.update(localNote.id, {
+              sync_time: Date.now(),
+              sync_status: 'synced',
+              base_remote_rev: remoteHash,
+            });
+            continue;
+          }
+
+          // Backup local note before applying remote overwrite or delete
+          await saveSyncBackup(
+            localNote.is_encrypted ? stripEncryptedNotePlaintext(localNote) : localNote,
+            'remote_update'
+          );
+
+          if (remoteNote.is_deleted) {
+            await db.notes.update(localNote.id, {
+              is_deleted: true,
+              updated_time: remoteNote.updated_time,
+              sync_time: Date.now(),
+              sync_status: 'synced',
+              base_remote_rev: remoteHash,
+            });
+          } else {
+            const rawMerged = cleanNoteForDb({
+              ...localNoteSafeSpread(localNote),
+              ...remoteNote,
+              folder_id: targetFolderId,
+              sync_time: Date.now(),
+              sync_status: 'synced',
+              base_remote_rev: remoteHash,
+            });
+            const mergedNote = rawMerged.is_encrypted
+              ? stripEncryptedNotePlaintext(rawMerged)
+              : rawMerged;
+            await db.notes.put(mergedNote);
+            localNotesMap.set(mergedNote.id.toLowerCase(), mergedNote);
+          }
+          downloadedCount++;
         }
       }
     }
@@ -1769,7 +2288,6 @@ export async function executeSync(
     let fallbackFolderId = activeFolders[0]?.id;
 
     if (!fallbackFolderId) {
-      // If all folders were deleted, create default Welcome notebook so user is never left without a folder
       const defaultFolder = cleanFolderForDb({
         id: 'folder-welcome-01',
         title: isId ? 'Selamat Datang di Qalam Note' : 'Welcome to Qalam Note',
@@ -1784,7 +2302,14 @@ export async function executeSync(
 
     for (const n of allRefreshedNotes) {
       if (!n.is_deleted && (!n.folder_id || !activeFolderMap.has(n.folder_id))) {
-        await db.notes.update(n.id, { folder_id: fallbackFolderId });
+        const nextHash =
+          !n.is_encrypted && n.base_remote_rev
+            ? await computeNoteContentHash({ ...n, folder_id: fallbackFolderId })
+            : n.base_remote_rev;
+        await db.notes.update(n.id, {
+          folder_id: fallbackFolderId,
+          ...(nextHash ? { base_remote_rev: nextHash } : {}),
+        });
       }
     }
 
@@ -1792,26 +2317,40 @@ export async function executeSync(
     status.itemsDownloaded = downloadedCount;
     status.itemsUploaded = uploadedCount;
     status.decryptionFailedCount = decryptionFailedCount;
+    status.conflictsCount = conflictsCount;
+    status.conflictNoteIds = conflictNoteIds;
+    status.folderTagConflictsCount = folderTagConflictsCount;
     status.inProgress = false;
     status.lastSync = Date.now();
+
+    const ftConflictSuffix =
+      folderTagConflictsCount > 0
+        ? (isId
+            ? ` (${folderTagConflictsCount} konflik folder/tag diselesaikan dengan versi terbaru)`
+            : ` (${folderTagConflictsCount} folder/tag conflict(s) resolved via latest timestamp)`)
+        : '';
 
     if (syncErrors.length > 0) {
       status.error = syncErrors.join('; ');
       status.message = isId
-        ? `Sinkronisasi selesai dengan ${syncErrors.length} kendala: ${syncErrors[0]}`
-        : `Sync completed with ${syncErrors.length} issue(s): ${syncErrors[0]}`;
+        ? `Sinkronisasi selesai dengan ${syncErrors.length} kendala: ${syncErrors[0]}${ftConflictSuffix}`
+        : `Sync completed with ${syncErrors.length} issue(s): ${syncErrors[0]}${ftConflictSuffix}`;
+    } else if (conflictsCount > 0) {
+      status.message = isId
+        ? `Sinkronisasi selesai dengan ${conflictsCount} konflik catatan (salinan bertag 'konflik-sync' dibuat).${ftConflictSuffix}`
+        : `Sync completed with ${conflictsCount} note conflict(s) (copies tagged 'konflik-sync').${ftConflictSuffix}`;
     } else if (decryptionFailedCount > 0) {
       status.message = isId
-        ? `Sinkronisasi selesai, tetapi ${decryptionFailedCount} catatan gagal didekripsi.`
-        : `Sync completed, but ${decryptionFailedCount} note(s) failed to decrypt.`;
+        ? `Sinkronisasi selesai, tetapi ${decryptionFailedCount} catatan gagal didekripsi.${ftConflictSuffix}`
+        : `Sync completed, but ${decryptionFailedCount} note(s) failed to decrypt.${ftConflictSuffix}`;
     } else if (downloadedCount > 0 || uploadedCount > 0) {
       status.message = isId
-        ? `Sinkronisasi berhasil! ${uploadedCount} data diunggah, ${downloadedCount} data diunduh.`
-        : `Sync completed! ${uploadedCount} item(s) uploaded, ${downloadedCount} item(s) downloaded.`;
+        ? `Sinkronisasi berhasil! ${uploadedCount} data diunggah, ${downloadedCount} data diunduh.${ftConflictSuffix}`
+        : `Sync completed! ${uploadedCount} item(s) uploaded, ${downloadedCount} item(s) downloaded.${ftConflictSuffix}`;
     } else {
       status.message = isId
-        ? 'Sinkronisasi berhasil! Semua data lokal dan cloud sudah selaras.'
-        : 'Sync completed! All local and cloud notes are fully up to date.';
+        ? `Sinkronisasi berhasil! Semua data lokal dan cloud sudah selaras.${ftConflictSuffix}`
+        : `Sync completed! All local and cloud notes are fully up to date.${ftConflictSuffix}`;
     }
 
     // Log sync event in IndexedDB
@@ -1821,7 +2360,12 @@ export async function executeSync(
         timestamp: Date.now(),
         type: syncConfig.target,
         message: status.message,
-        details: { uploaded: status.itemsUploaded, downloaded: status.itemsDownloaded },
+        details: {
+          uploaded: status.itemsUploaded,
+          downloaded: status.itemsDownloaded,
+          conflicts: conflictsCount,
+          folderTagConflicts: folderTagConflictsCount,
+        },
       });
     } catch {}
 

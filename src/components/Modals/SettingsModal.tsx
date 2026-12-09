@@ -41,6 +41,7 @@ import {
   FileSpreadsheet,
   Eye,
   EyeOff,
+  History,
 } from 'lucide-react';
 import type { AppSettings, DateFormatOption, TimeFormatOption, AppLanguage, SyncConfig, PublishProviderType, E2EEConfig, Note } from '../../types';
 import { PUBLISH_PROVIDERS } from '../../services/publishBackends';
@@ -69,9 +70,10 @@ import {
 } from '../../services/crypto';
 import { getT, formatDate, formatTime, formatDateTime } from '../../utils/i18n';
 import { QalamIcon } from '../icons/QalamIcon';
-import { updatePresetNotesLanguage, restoreAllPresetNotes, db } from '../../db';
+import { updatePresetNotesLanguage, restoreAllPresetNotes, db, getDefaultDeviceName } from '../../db';
 import { migrateNoteInlineAttachments, batchOptimizeImagesToWebP } from '../../utils/attachments';
 import { PWAInstallButton } from '../PWAInstallButton';
+import { SyncBackupModal } from './SyncBackupModal';
 import {
   APP_VERSION,
   APP_BUILD_DATE,
@@ -100,6 +102,7 @@ interface SettingsModalProps {
   onRefreshData?: () => Promise<void>;
   onExportObsidianVault?: () => Promise<void> | void;
   onKdfUpgradeComplete?: (newE2EE: E2EEConfig, decryptedNotes: Note[]) => void;
+  onSyncBackupRestored?: (noteTitle: string) => Promise<void> | void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -117,6 +120,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onRefreshData,
   onExportObsidianVault,
   onKdfUpgradeComplete,
+  onSyncBackupRestored,
 }) => {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [formSettings, setFormSettings] = useState<AppSettings>(JSON.parse(JSON.stringify(settings)));
@@ -159,6 +163,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [applyingPairing, setApplyingPairing] = useState(false);
   const [pairingMessage, setPairingMessage] = useState<{ text: string; isError?: boolean } | null>(null);
   const [showPublishToken, setShowPublishToken] = useState(false);
+  const [isSyncBackupModalOpen, setIsSyncBackupModalOpen] = useState(false);
 
   // E2EE inputs
   const [masterPasswordInput, setMasterPasswordInput] = useState('');
@@ -1084,24 +1089,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {t.sync_target_title}
                 </h4>
 
-                <div>
-                  <label className="block font-medium text-slate-300 mb-1">{t.sync_target}</label>
-                  <select
-                    value={formSettings.sync.target}
-                    onChange={(e: any) =>
-                      setFormSettings((prev) => ({
-                        ...prev,
-                        sync: { ...prev.sync, target: e.target.value },
-                      }))
-                    }
-                    className="w-full max-w-xs bg-slate-900 text-xs text-slate-200 px-3 py-2 rounded border border-slate-700 outline-none font-medium"
-                  >
-                    <option value="disabled">{t.sync_disabled}</option>
-                    <option value="webdav">{t.sync_webdav}</option>
-                    <option value="dropbox">{t.sync_dropbox}</option>
-                    <option value="cloudflare">{t.sync_cloudflare}</option>
-                    <option value="custom">{t.sync_custom}</option>
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-medium text-slate-300 mb-1">{t.sync_target}</label>
+                    <select
+                      value={formSettings.sync.target}
+                      onChange={(e: any) =>
+                        setFormSettings((prev) => ({
+                          ...prev,
+                          sync: { ...prev.sync, target: e.target.value },
+                        }))
+                      }
+                      className="w-full bg-slate-900 text-xs text-slate-200 px-3 py-2 rounded border border-slate-700 outline-none font-medium"
+                    >
+                      <option value="disabled">{t.sync_disabled}</option>
+                      <option value="webdav">{t.sync_webdav}</option>
+                      <option value="dropbox">{t.sync_dropbox}</option>
+                      <option value="cloudflare">{t.sync_cloudflare}</option>
+                      <option value="custom">{t.sync_custom}</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-slate-300 mb-1">{t.device_name_label}</label>
+                    <input
+                      type="text"
+                      value={formSettings.device_name ?? getDefaultDeviceName()}
+                      onChange={(e) =>
+                        setFormSettings((prev) => ({
+                          ...prev,
+                          device_name: e.target.value,
+                        }))
+                      }
+                      placeholder={t.device_name_placeholder}
+                      className="w-full bg-slate-900 text-xs text-slate-200 px-3 py-2 rounded border border-slate-700 outline-none focus:border-blue-500"
+                    />
+                    <p className="text-[10px] text-slate-400 mt-1 leading-snug">{t.device_name_hint}</p>
+                  </div>
                 </div>
 
                 {/* Instant Sync Action Bar */}
@@ -2124,6 +2148,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <span>{pairingMessage.text}</span>
                     </div>
                   )}
+                </div>
+
+                {/* Sync Safety Backup Recovery */}
+                <div
+                  className={`rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    isLight ? 'bg-slate-50 border-slate-200 text-slate-800' : 'bg-slate-900/60 border-slate-800 text-slate-200'
+                  }`}
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-xs font-semibold flex items-center gap-1.5">
+                      <History className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>{t.sync_backup_modal_title}</span>
+                    </div>
+                    <p className={`text-[11px] leading-snug ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                      {t.restore_sync_backup_desc}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsSyncBackupModalOpen(true)}
+                    className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition active:scale-95 ${
+                      isLight
+                        ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                        : 'bg-amber-600/90 hover:bg-amber-500 text-white'
+                    }`}
+                  >
+                    <History className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.restore_sync_backup_btn}</span>
+                  </button>
                 </div>
               </div>
             )}
@@ -3286,6 +3339,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
       </div>
+
+      <SyncBackupModal
+        isOpen={isSyncBackupModalOpen}
+        language={formSettings.language}
+        theme={formSettings.theme}
+        dateFormat={formSettings.date_format}
+        timeFormat={formSettings.time_format}
+        onRestored={async (noteTitle) => {
+          if (onSyncBackupRestored) await onSyncBackupRestored(noteTitle);
+          else if (onRefreshData) await onRefreshData();
+        }}
+        onClose={() => setIsSyncBackupModalOpen(false)}
+      />
     </div>
   );
 };

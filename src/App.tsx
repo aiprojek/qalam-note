@@ -105,6 +105,8 @@ import { Toast } from './components/Toast';
 import { isTagOrSubtag } from './utils/tagHierarchy';
 import { globalSearchEngine, type SearchResultItem } from './utils/searchEngine';
 import { exportToObsidianVaultZip, importVaultZip } from './utils/vaultBackup';
+import { ConflictCompareModal } from './components/Modals/ConflictCompareModal';
+import { getT } from './utils/i18n';
 
 
 export default function App() {
@@ -191,11 +193,16 @@ export default function App() {
   const [isOCROpen, setIsOCROpen] = useState(false);
   const [isKanbanOpen, setIsKanbanOpen] = useState(false);
 
+  const [conflictCompareTarget, setConflictCompareTarget] = useState<Note | null>(null);
+
   // Floating Toast Notification State
   const [toast, setToast] = useState<{
     isOpen: boolean;
     message: string;
     type?: 'success' | 'info' | 'warning';
+    actionLabel?: string;
+    onAction?: () => void;
+    duration?: number;
   }>({
     isOpen: false,
     message: '',
@@ -874,11 +881,18 @@ export default function App() {
     requestAutoSync(5000);
   };
 
-  const handleShowToast = (message: string, type: 'success' | 'info' | 'warning' = 'success') => {
+  const handleShowToast = (
+    message: string,
+    type: 'success' | 'info' | 'warning' = 'success',
+    options?: { actionLabel?: string; onAction?: () => void; duration?: number }
+  ) => {
     setToast({
       isOpen: true,
       message,
       type,
+      actionLabel: options?.actionLabel,
+      onAction: options?.onAction,
+      duration: options?.duration,
     });
   };
 
@@ -1050,6 +1064,72 @@ export default function App() {
     await db.notes.add(dupNote.is_encrypted ? stripEncryptedNotePlaintext(dupNote) : dupNote);
     setNotes((prev) => [dupNote, ...prev]);
     setSelectedNoteId(dupId);
+    requestAutoSync(800);
+  };
+
+  // Resolve Sync Conflict Copy helpers
+  const findOriginalNoteForConflict = (conflictNote: Note): Note | null => {
+    if (conflictNote.conflict_original_id) {
+      const byId = notes.find((n) => n.id === conflictNote.conflict_original_id && !n.is_deleted);
+      if (byId) return byId;
+    }
+    const strippedTitle = (conflictNote.title || '')
+      .replace(/\s*\(konflik\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+-\s+[^)]+\)$/i, '')
+      .trim();
+    if (!strippedTitle) return null;
+    return (
+      notes.find(
+        (n) =>
+          n.id !== conflictNote.id &&
+          !n.is_deleted &&
+          !(n.tags || []).includes('konflik-sync') &&
+          n.title.trim() === strippedTitle
+      ) || null
+    );
+  };
+
+  const handleDeleteConflictCopy = async (copyNote: Note) => {
+    await db.notes.delete(copyNote.id);
+    await addDeletedSyncId(copyNote.id);
+    setNotes((prev) => prev.filter((n) => n.id !== copyNote.id));
+    if (selectedNoteId === copyNote.id) {
+      const orig = findOriginalNoteForConflict(copyNote);
+      if (orig) setSelectedNoteId(orig.id);
+      else setSelectedNoteId(null);
+    }
+    setConflictCompareTarget(null);
+    handleShowToast(getT(settings.language).conflict_deleted_toast, 'info');
+    requestAutoSync(800);
+  };
+
+  const handleUseConflictCopy = async (copyNote: Note, originalNote: Note | null) => {
+    if (!originalNote) return;
+    const strippedTitle = (copyNote.title || '')
+      .replace(/\s*\(konflik\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+-\s+[^)]+\)$/i, '')
+      .trim();
+    const cleanedTags = (copyNote.tags || []).filter((tag) => tag !== 'konflik-sync');
+
+    await persistUpdatedNote(originalNote, {
+      title: strippedTitle || originalNote.title,
+      body: copyNote.body,
+      body_html: copyNote.body_html,
+      tags: cleanedTags,
+      attachments: copyNote.attachments,
+      is_kanban: copyNote.is_kanban,
+      kanban_data: copyNote.kanban_data,
+      is_todo: copyNote.is_todo,
+      todo_completed: copyNote.todo_completed,
+      todo_due: copyNote.todo_due,
+      is_rtl: copyNote.is_rtl,
+      text_direction: copyNote.text_direction,
+    });
+
+    await db.notes.delete(copyNote.id);
+    await addDeletedSyncId(copyNote.id);
+    setNotes((prev) => prev.filter((n) => n.id !== copyNote.id));
+    setSelectedNoteId(originalNote.id);
+    setConflictCompareTarget(null);
+    handleShowToast(getT(settings.language).conflict_resolved_toast, 'success');
     requestAutoSync(800);
   };
 
@@ -1618,6 +1698,25 @@ export default function App() {
         },
       });
       setSettings(updatedSettings);
+
+      if ((status.conflictsCount || 0) > 0) {
+        const lang = currentLatestSettings.language || settings.language || 'id';
+        const tr = getT(lang);
+        handleShowToast(
+          `${status.conflictsCount} ${tr.sync_conflict_toast_prefix} 'konflik-sync'.`,
+          'warning',
+          {
+            duration: 8000,
+            actionLabel: tr.sync_conflict_view_btn,
+            onAction: () => {
+              setSelectedSpecialView(null);
+              setSelectedFolderId(null);
+              setSelectedTagId('konflik-sync');
+              if (isMobile) setMobileActiveView('notes');
+            },
+          }
+        );
+      }
     } catch (e: any) {
       setSyncMessage(settings.language === 'id' ? `Sinkronisasi gagal: ${e.message}` : `Sync failed: ${e.message}`);
     } finally {
@@ -2681,6 +2780,7 @@ export default function App() {
                   onOpenPublishModal={handleOpenPublishNoteModal}
                   onOpenInSplitScreen={handleOpenInSplitScreen}
                   onCopyNoteMarkdown={handleCopyNoteMarkdown}
+                  onCompareConflictNote={(note) => setConflictCompareTarget(note)}
                   folders={folders}
                   isVaultUnlocked={vaultUnlocked}
                 />
@@ -2893,6 +2993,7 @@ export default function App() {
                       onOpenPublishModal={handleOpenPublishNoteModal}
                       onOpenInSplitScreen={handleOpenInSplitScreen}
                       onCopyNoteMarkdown={handleCopyNoteMarkdown}
+                      onCompareConflictNote={(note) => setConflictCompareTarget(note)}
                       folders={folders}
                       isVaultUnlocked={vaultUnlocked}
                     />
@@ -3124,6 +3225,7 @@ export default function App() {
                       onOpenPublishModal={handleOpenPublishNoteModal}
                       onOpenInSplitScreen={handleOpenInSplitScreen}
                       onCopyNoteMarkdown={handleCopyNoteMarkdown}
+                      onCompareConflictNote={(note) => setConflictCompareTarget(note)}
                       folders={folders}
                       isVaultUnlocked={vaultUnlocked}
                     />
@@ -3283,6 +3385,10 @@ export default function App() {
             setSettings((prev) => ({ ...prev, e2ee: newE2EE }));
             setVaultUnlocked(true);
             setNotes(decryptedNotes);
+          }}
+          onSyncBackupRestored={async () => {
+            await refreshNotesAndFolders();
+            handleShowToast(getT(settings.language).sync_backup_restored_toast, 'success');
           }}
         />
       )}
@@ -3705,6 +3811,21 @@ export default function App() {
         theme={settings.theme}
       />
 
+      {/* Sync Conflict Diff Comparison Modal */}
+      <ConflictCompareModal
+        isOpen={!!conflictCompareTarget}
+        conflictNote={conflictCompareTarget}
+        originalNote={conflictCompareTarget ? findOriginalNoteForConflict(conflictCompareTarget) : null}
+        isVaultUnlocked={vaultUnlocked}
+        language={settings.language}
+        theme={settings.theme}
+        dateFormat={settings.date_format}
+        timeFormat={settings.time_format}
+        onUseConflictCopy={handleUseConflictCopy}
+        onDeleteConflictCopy={handleDeleteConflictCopy}
+        onClose={() => setConflictCompareTarget(null)}
+      />
+
       {/* Real-time PWA Offline State Indicator */}
       <OfflineIndicator language={settings.language} />
 
@@ -3713,6 +3834,9 @@ export default function App() {
         isOpen={toast.isOpen}
         message={toast.message}
         type={toast.type}
+        duration={toast.duration}
+        actionLabel={toast.actionLabel}
+        onAction={toast.onAction}
         onClose={() => setToast((prev) => ({ ...prev, isOpen: false }))}
       />
     </div>

@@ -23,6 +23,8 @@ import {
   Columns2,
   Kanban,
   Sparkles,
+  AlertTriangle,
+  GitCompareArrows,
 } from 'lucide-react';
 import type { Note, Folder, NoteSortField, NoteSortOrder, ViewFilter, DateFormatOption, TimeFormatOption, AppLanguage } from '../types';
 import { getT, formatNoteListDate, formatDate as formatGeneralDate } from '../utils/i18n';
@@ -67,6 +69,7 @@ interface NoteListProps {
   onOpenPublishModal?: (note: Note) => void;
   onOpenInSplitScreen?: (noteId: string) => void;
   onCopyNoteMarkdown?: (note: Note) => void;
+  onCompareConflictNote?: (note: Note) => void;
   folders?: Folder[];
   theme?: string;
   isVaultUnlocked?: boolean;
@@ -109,6 +112,7 @@ export const NoteList: React.FC<NoteListProps> = ({
   onOpenPublishModal,
   onOpenInSplitScreen,
   onCopyNoteMarkdown,
+  onCompareConflictNote,
   folders = [],
   theme = 'qalam-dark',
   isVaultUnlocked = false,
@@ -873,6 +877,20 @@ export const NoteList: React.FC<NoteListProps> = ({
                                 <span>{language === 'id' ? 'Buka Berdampingan' : 'Open Side-by-Side'}</span>
                               </button>
                             )}
+                            {onCompareConflictNote && note.tags?.includes('konflik-sync') && (
+                              <button
+                                onClick={() => {
+                                  onCompareConflictNote(note);
+                                  setActiveMenuNoteId(null);
+                                }}
+                                className={`w-full px-3 py-1.5 text-left hover:bg-amber-600 hover:text-white flex items-center gap-2 ${
+                                  isLight ? 'text-amber-700 font-medium' : 'text-amber-300'
+                                }`}
+                              >
+                                <GitCompareArrows className="w-3.5 h-3.5 text-amber-400" />
+                                <span>{t.compare_with_original}</span>
+                              </button>
+                            )}
                             <div className={`border-t my-1 ${isLight ? 'border-slate-200' : 'border-slate-700'}`} />
                             <button
                               onClick={() => {
@@ -926,6 +944,21 @@ export const NoteList: React.FC<NoteListProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5">
+                    {/* Sync Conflict badge */}
+                    {note.tags?.includes('konflik-sync') && (
+                      <span
+                        title={t.conflict_badge_label}
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-semibold border ${
+                          isLight
+                            ? 'bg-amber-50 text-amber-700 border-amber-300'
+                            : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                        }`}
+                      >
+                        <AlertTriangle className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                        <span>{t.conflict_badge_label}</span>
+                      </span>
+                    )}
+
                     {/* E2EE badge */}
                     {note.is_encrypted && (
                       <span title={language === 'id' ? 'Terenkripsi E2EE' : 'E2EE Encrypted'}>
@@ -1096,6 +1129,7 @@ export const NoteList: React.FC<NoteListProps> = ({
           onOpenPublishModal={onOpenPublishModal}
           onCopyNoteMarkdown={onCopyNoteMarkdown}
           onMoveNoteToFolder={onMoveNoteToFolder}
+          onCompareConflictNote={onCompareConflictNote}
           folders={folders}
           isTrashView={isTrashView}
           language={language}

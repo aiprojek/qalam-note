@@ -7,6 +7,8 @@ export interface ToastProps {
   isOpen: boolean;
   onClose: () => void;
   duration?: number;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export const Toast: React.FC<ToastProps> = ({
@@ -15,6 +17,8 @@ export const Toast: React.FC<ToastProps> = ({
   isOpen,
   onClose,
   duration = 3000,
+  actionLabel,
+  onAction,
 }) => {
   useEffect(() => {
     if (!isOpen) return;
@@ -22,7 +26,7 @@ export const Toast: React.FC<ToastProps> = ({
       onClose();
     }, duration);
     return () => clearTimeout(timer);
-  }, [isOpen, duration, onClose]);
+  }, [isOpen, message, duration, onClose]);
 
   if (!isOpen) return null;
 
@@ -44,6 +48,19 @@ export const Toast: React.FC<ToastProps> = ({
       <div className="flex-1 text-xs font-medium leading-relaxed select-text">
         {message}
       </div>
+
+      {actionLabel && onAction && (
+        <button
+          type="button"
+          onClick={() => {
+            onAction();
+            onClose();
+          }}
+          className="px-2.5 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 text-[11px] font-semibold shrink-0 transition"
+        >
+          {actionLabel}
+        </button>
+      )}
 
       <button
         type="button"

@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import type { Note, AppLanguage } from '../../types';
 import { isVaultUnlocked } from '../../services/crypto';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface ExportNoteModalProps {
   isOpen: boolean;
@@ -51,6 +53,8 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
 
   const [loadingFormat, setLoadingFormat] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const t = getT(language);
+  const modalRef = useFocusTrap<HTMLDivElement>(Boolean(isOpen && note), onClose);
 
   if (!isOpen || !note) return null;
 
@@ -145,6 +149,10 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
       }`}
     >
       <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="export-note-modal-title"
         className={`border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh] transition-colors ${
           isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#1e293b] border-slate-700/80 text-slate-100'
         }`}
@@ -157,10 +165,12 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
         >
           <div className="flex items-center gap-2.5 font-bold text-sm">
             <div className={`p-1.5 rounded-lg ${isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/10 text-blue-400'}`}>
-              <FileDown className="w-4 h-4" />
+              <FileDown className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
-              <span className="block leading-tight">{isId ? 'Ekspor Catatan' : 'Export Note'}</span>
+              <h2 id="export-note-modal-title" className="block leading-tight text-sm font-bold">
+                {isId ? 'Ekspor Catatan' : 'Export Note'}
+              </h2>
               <span className={`text-[11px] font-medium truncate max-w-[280px] block ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                 {note.title || (isId ? 'Catatan Tanpa Judul' : 'Untitled Note')}
               </span>
@@ -169,11 +179,12 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            aria-label={t.close}
             className={`p-1.5 rounded-lg transition ${
               isLight ? 'hover:bg-slate-200 text-slate-600 hover:text-slate-900' : 'hover:bg-slate-700 text-slate-400 hover:text-white'
             }`}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -186,7 +197,7 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
         {/* Locked E2EE Vault Notice Banner */}
         {isLocked && (
           <div className="mx-4 mt-3 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs flex items-start gap-2.5 animate-in fade-in duration-150">
-            <Lock className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" />
+            <Lock className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" aria-hidden="true" />
             <div>
               <p className="font-semibold mb-0.5">
                 {isId ? 'Catatan Terenkripsi (Brankas Terkunci)' : 'Encrypted Note (Vault Locked)'}
@@ -202,14 +213,15 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
 
         {/* Error Notification Banner if export failed */}
         {errorMessage && (
-          <div className="mx-4 mt-3 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs flex items-center justify-between gap-2 animate-in fade-in duration-150">
+          <div role="alert" className="mx-4 mt-3 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs flex items-center justify-between gap-2 animate-in fade-in duration-150">
             <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-500" aria-hidden="true" />
               <span className="truncate">{errorMessage}</span>
             </div>
             <button
               type="button"
               onClick={() => setErrorMessage(null)}
+              aria-label={t.dismiss_notification}
               className="text-red-500 hover:text-red-700 dark:hover:text-red-300 shrink-0 font-medium px-1.5 py-0.5 rounded"
             >
               ✕
@@ -238,9 +250,9 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
               >
                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-black/5 dark:border-white/5 ${opt.iconColor}`}>
                   {isLoading ? (
-                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
                   ) : (
-                    <Icon className="w-5 h-5" />
+                    <Icon className="w-5 h-5" aria-hidden="true" />
                   )}
                 </div>
 
@@ -261,7 +273,7 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
                 <div className="shrink-0 self-center">
                   <span className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition ${
                     isLocked
-                      ? 'border-slate-700 bg-slate-800/50 text-slate-500 cursor-not-allowed'
+                      ? 'border-slate-700 bg-slate-800/50 text-slate-400 cursor-not-allowed'
                       : isLight
                       ? 'border-slate-300 bg-slate-100 group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-600 text-slate-800'
                       : 'border-slate-700 bg-slate-800 group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-600 text-slate-300'

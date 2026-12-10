@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
 import { CheckCircle2, Copy, AlertCircle, X } from 'lucide-react';
+import type { AppLanguage } from '../types';
+import { getT } from '../utils/i18n';
 
 export interface ToastProps {
   message: string;
@@ -9,6 +11,7 @@ export interface ToastProps {
   duration?: number;
   actionLabel?: string;
   onAction?: () => void;
+  language?: AppLanguage;
 }
 
 export const Toast: React.FC<ToastProps> = ({
@@ -19,7 +22,10 @@ export const Toast: React.FC<ToastProps> = ({
   duration = 3000,
   actionLabel,
   onAction,
+  language = 'id',
 }) => {
+  const t = getT(language);
+
   useEffect(() => {
     if (!isOpen) return;
     const timer = setTimeout(() => {
@@ -31,11 +37,14 @@ export const Toast: React.FC<ToastProps> = ({
   if (!isOpen) return null;
 
   return (
-    <aside
-      aria-label="Pemberitahuan Salin Catatan"
+    <div
+      role={type === 'warning' ? 'alert' : 'status'}
+      aria-live={type === 'warning' ? 'assertive' : 'polite'}
+      aria-atomic="true"
+      aria-label={t.notifications_region}
       className="fixed bottom-14 right-4 sm:right-6 z-50 flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[#141d2c]/95 border border-cyan-500/40 text-slate-100 shadow-2xl backdrop-blur-md transition-all animate-in fade-in slide-in-from-bottom-3 duration-200 max-w-[92vw] sm:max-w-md pointer-events-auto"
     >
-      <div className="shrink-0">
+      <div className="shrink-0" aria-hidden="true">
         {type === 'success' ? (
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
         ) : type === 'warning' ? (
@@ -65,11 +74,11 @@ export const Toast: React.FC<ToastProps> = ({
       <button
         type="button"
         onClick={onClose}
-        aria-label="Tutup notifikasi"
+        aria-label={t.dismiss_notification}
         className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-700/60 transition shrink-0"
       >
-        <X className="w-3.5 h-3.5" />
+        <X className="w-3.5 h-3.5" aria-hidden="true" />
       </button>
-    </aside>
+    </div>
   );
 };

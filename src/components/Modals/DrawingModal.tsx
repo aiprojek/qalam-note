@@ -32,6 +32,8 @@ import {
   Hand,
 } from 'lucide-react';
 import type { AppLanguage } from '../../types';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 export interface InsertDrawingOptions {
   displayWidth?: string;
@@ -119,10 +121,24 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const t = getT(language);
 
   // Popover Drawer State
   const [activePopover, setActivePopover] = useState<ActivePopover>('none');
   const [isZenMode, setIsZenMode] = useState(false);
+
+  const handleEscapeOrClose = useCallback(() => {
+    if (activePopover !== 'none') {
+      setActivePopover('none');
+    } else if (isZenMode) {
+      setIsZenMode(false);
+    } else {
+      onClose();
+    }
+  }, [activePopover, isZenMode, onClose]);
+
+  useFocusTrap<HTMLDivElement>(isOpen, handleEscapeOrClose, { containerRef: dialogRef });
 
   // Note Viewport Simulation
   const [previewInNoteScale, setPreviewInNoteScale] = useState(false);
@@ -985,11 +1001,13 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-3 bg-black/85 backdrop-blur-xs select-none animate-in fade-in duration-150"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-3 bg-black/85 backdrop-blur-xs select-none animate-in fade-in duration-150`}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={isId ? 'Kanvas gambar dan sketsa' : 'Drawing and sketch canvas'}
         className={`w-full h-full md:h-[96vh] md:max-w-6xl md:rounded-2xl rounded-none border-0 md:border shadow-2xl overflow-hidden flex flex-col relative transition-colors ${
           isLight
             ? 'bg-slate-100 border-slate-300 text-slate-900'
@@ -1008,23 +1026,26 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
             {/* Left: Close & Undo/Redo/Clear Group */}
             <div className="flex items-center gap-1 sm:gap-2 shrink-0">
               <button
+                type="button"
                 onClick={onClose}
-                aria-label="Tutup"
+                aria-label={t.close}
                 title={isId ? 'Tutup Kanvas' : 'Close Canvas'}
                 className={`p-1.5 rounded-lg transition active:scale-95 shrink-0 ${
                   isLight
-                    ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                    ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                     : 'text-slate-400 hover:text-white hover:bg-slate-800'
                 }`}
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
 
               <div className="h-4 w-px bg-slate-300 dark:bg-slate-700 mx-0.5" />
 
               <button
+                type="button"
                 onClick={handleUndo}
                 disabled={historyIndex <= 0}
+                aria-label={isId ? 'Urungkan coretan' : 'Undo stroke'}
                 title={isId ? 'Urungkan (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
                 className={`p-1.5 rounded-lg transition shrink-0 ${
                   historyIndex <= 0
@@ -1034,12 +1055,14 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'hover:bg-slate-800 text-slate-300'
                 }`}
               >
-                <Undo className="w-4 h-4" />
+                <Undo className="w-4 h-4" aria-hidden="true" />
               </button>
 
               <button
+                type="button"
                 onClick={handleRedo}
                 disabled={historyIndex >= historyRef.current.length - 1}
+                aria-label={isId ? 'Ulangi coretan' : 'Redo stroke'}
                 title={isId ? 'Ulangi (Ctrl+Y)' : 'Redo (Ctrl+Y)'}
                 className={`p-1.5 rounded-lg transition shrink-0 ${
                   historyIndex >= historyRef.current.length - 1
@@ -1049,11 +1072,13 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'hover:bg-slate-800 text-slate-300'
                 }`}
               >
-                <Redo className="w-4 h-4" />
+                <Redo className="w-4 h-4" aria-hidden="true" />
               </button>
 
               <button
+                type="button"
                 onClick={handleClear}
+                aria-label={isId ? 'Bersihkan kanvas' : 'Clear canvas'}
                 title={isId ? 'Bersihkan Coretan' : 'Clear Canvas'}
                 className={`p-1.5 rounded-lg transition shrink-0 ${
                   isLight
@@ -1061,7 +1086,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'hover:bg-red-950/40 text-red-400'
                 }`}
               >
-                <RotateCcw className="w-4 h-4" />
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1069,12 +1094,17 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
             <div className="min-w-0 flex-1 flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
               {/* Primary Tool Switcher */}
               <div
+                role="group"
+                aria-label={isId ? 'Alat gambar' : 'Drawing tools'}
                 className={`flex items-center p-0.5 rounded-lg border shrink-0 ${
                   isLight ? 'bg-slate-100 border-slate-300' : 'bg-slate-900 border-slate-700/80'
                 }`}
               >
                 <button
+                  type="button"
                   onClick={() => setTool('pen')}
+                  aria-label={isId ? 'Pena halus' : 'Fine pen'}
+                  aria-pressed={tool === 'pen'}
                   title={isId ? 'Pena Halus' : 'Pen'}
                   className={`p-1.5 rounded-md transition shrink-0 ${
                     tool === 'pen'
@@ -1084,11 +1114,14 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <PenTool className="w-4 h-4" />
+                  <PenTool className="w-4 h-4" aria-hidden="true" />
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setTool('brush')}
+                  aria-label={isId ? 'Spidol kuas' : 'Brush marker'}
+                  aria-pressed={tool === 'brush'}
                   title={isId ? 'Spidol Kuas' : 'Brush Marker'}
                   className={`p-1.5 rounded-md transition shrink-0 ${
                     tool === 'brush'
@@ -1098,11 +1131,14 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setTool('highlighter')}
+                  aria-label={isId ? 'Stabilo' : 'Highlighter'}
+                  aria-pressed={tool === 'highlighter'}
                   title={isId ? 'Stabilo' : 'Highlighter'}
                   className={`p-1.5 rounded-md transition shrink-0 ${
                     tool === 'highlighter'
@@ -1112,11 +1148,14 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Highlighter className="w-4 h-4" />
+                  <Highlighter className="w-4 h-4" aria-hidden="true" />
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setTool('eraser')}
+                  aria-label={isId ? 'Penghapus' : 'Eraser'}
+                  aria-pressed={tool === 'eraser'}
                   title={isId ? 'Penghapus' : 'Eraser'}
                   className={`p-1.5 rounded-md transition shrink-0 ${
                     tool === 'eraser'
@@ -1126,11 +1165,14 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Eraser className="w-4 h-4" />
+                  <Eraser className="w-4 h-4" aria-hidden="true" />
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setTool('hand')}
+                  aria-label={isId ? 'Alat geser kanvas' : 'Pan canvas tool'}
+                  aria-pressed={tool === 'hand'}
                   title={isId ? 'Alat Geser Kanvas (Pan)' : 'Pan Canvas Tool'}
                   className={`p-1.5 rounded-md transition shrink-0 ${
                     tool === 'hand'
@@ -1140,13 +1182,15 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Hand className="w-4 h-4" />
+                  <Hand className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
 
               {/* Stroke Size & Opacity Popover Button */}
               <button
+                type="button"
                 onClick={() => togglePopover('brush')}
+                aria-expanded={activePopover === 'brush'}
                 title={isId ? 'Atur Ketebalan & Opasitas' : 'Adjust Brush Size & Opacity'}
                 className={`h-8 flex-nowrap inline-flex items-center gap-1.5 px-2 rounded-lg border text-xs font-mono font-medium transition shrink-0 whitespace-nowrap select-none ${
                   activePopover === 'brush'
@@ -1156,7 +1200,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'
                 }`}
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span className="whitespace-nowrap shrink-0">{strokeWidth}px</span>
                 {strokeOpacity < 100 && <span className="opacity-75 whitespace-nowrap shrink-0">{strokeOpacity}%</span>}
               </button>
@@ -1259,10 +1303,13 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
             {/* Right: Zen Focus Mode, Download, and Insert Actions */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
+                type="button"
                 onClick={() => {
                   setIsZenMode(true);
                   setActivePopover('none');
                 }}
+                aria-label={isId ? 'Mode kanvas penuh' : 'Zen focus mode'}
+                aria-expanded={isZenMode}
                 title={isId ? 'Layar Penuh Kanvas (Fokus Menggambar)' : 'Zen Focus Mode (Hide Menus)'}
                 className={`h-8 w-8 rounded-lg border transition shrink-0 flex items-center justify-center ${
                   isLight
@@ -1270,10 +1317,11 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'
                 }`}
               >
-                <Maximize2 className="w-4 h-4 text-blue-500" />
+                <Maximize2 className="w-4 h-4 text-blue-500" aria-hidden="true" />
               </button>
 
               <button
+                type="button"
                 onClick={handleDownload}
                 title={isId ? 'Unduh Gambar (PNG)' : 'Download PNG'}
                 className={`h-8 px-2.5 rounded-lg border text-xs font-semibold transition active:scale-95 flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
@@ -1282,15 +1330,16 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700 shadow-xs'
                 }`}
               >
-                <Download className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                <Download className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
                 <span className="whitespace-nowrap hidden lg:inline">{isId ? 'Unduh' : 'Download'}</span>
               </button>
 
               <button
+                type="button"
                 onClick={handleSave}
                 className="h-8 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-md transition active:scale-95 flex items-center gap-1.5 hover:shadow-lg shrink-0 whitespace-nowrap"
               >
-                <Check className="w-4 h-4 shrink-0" />
+                <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="whitespace-nowrap">{isId ? 'Sisipkan' : 'Insert'}</span>
               </button>
             </div>
@@ -1309,21 +1358,24 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
             {/* Left: Close, Undo, Redo, Clear */}
             <div className="flex items-center gap-0.5 shrink-0">
               <button
+                type="button"
                 onClick={onClose}
-                aria-label="Tutup"
+                aria-label={t.close}
                 title={isId ? 'Tutup' : 'Close'}
                 className={`h-8 w-8 rounded-lg transition active:scale-95 flex items-center justify-center shrink-0 ${
                   isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-slate-400 hover:bg-slate-800'
                 }`}
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
 
               <div className="h-4 w-px bg-slate-300 dark:bg-slate-700 mx-0.5" />
 
               <button
+                type="button"
                 onClick={handleUndo}
                 disabled={historyIndex <= 0}
+                aria-label={isId ? 'Urungkan coretan' : 'Undo stroke'}
                 title={isId ? 'Urungkan' : 'Undo'}
                 className={`h-8 w-8 rounded-lg transition flex items-center justify-center shrink-0 ${
                   historyIndex <= 0
@@ -1333,12 +1385,14 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'hover:bg-slate-800 text-slate-300'
                 }`}
               >
-                <Undo className="w-4 h-4" />
+                <Undo className="w-4 h-4" aria-hidden="true" />
               </button>
 
               <button
+                type="button"
                 onClick={handleRedo}
                 disabled={historyIndex >= historyRef.current.length - 1}
+                aria-label={isId ? 'Ulangi coretan' : 'Redo stroke'}
                 title={isId ? 'Ulangi' : 'Redo'}
                 className={`h-8 w-8 rounded-lg transition flex items-center justify-center shrink-0 ${
                   historyIndex >= historyRef.current.length - 1
@@ -1348,17 +1402,19 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'hover:bg-slate-800 text-slate-300'
                 }`}
               >
-                <Redo className="w-4 h-4" />
+                <Redo className="w-4 h-4" aria-hidden="true" />
               </button>
 
               <button
+                type="button"
                 onClick={handleClear}
+                aria-label={isId ? 'Bersihkan kanvas' : 'Clear canvas'}
                 title={isId ? 'Bersihkan' : 'Clear'}
                 className={`h-8 w-8 rounded-lg transition flex items-center justify-center shrink-0 ${
                   isLight ? 'text-red-600 hover:bg-red-50' : 'text-red-400 hover:bg-red-950/40'
                 }`}
               >
-                <RotateCcw className="w-4 h-4" />
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1366,7 +1422,10 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
             <div className="flex items-center gap-1 shrink-0">
               {/* Note Preview icon toggle */}
               <button
+                type="button"
                 onClick={() => setPreviewInNoteScale(!previewInNoteScale)}
+                aria-label={isId ? 'Pratinjau skala catatan' : 'Note scale preview'}
+                aria-pressed={previewInNoteScale}
                 title={isId ? 'Pratinjau Catatan' : 'Note Preview'}
                 className={`h-8 w-8 rounded-lg border text-xs transition flex items-center justify-center shrink-0 ${
                   previewInNoteScale
@@ -1376,37 +1435,43 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'bg-slate-900 text-slate-300 border-slate-700'
                 }`}
               >
-                <FileText className="w-4 h-4" />
+                <FileText className="w-4 h-4" aria-hidden="true" />
               </button>
 
               <button
+                type="button"
                 onClick={() => {
                   setIsZenMode(true);
                   setActivePopover('none');
                 }}
+                aria-label={isId ? 'Mode kanvas penuh' : 'Zen focus mode'}
+                aria-expanded={isZenMode}
                 title={isId ? 'Mode Penuh' : 'Zen'}
                 className={`h-8 w-8 rounded-lg border transition flex items-center justify-center shrink-0 ${
                   isLight ? 'bg-white text-blue-600 border-slate-300' : 'bg-slate-900 text-blue-400 border-slate-700'
                 }`}
               >
-                <Maximize2 className="w-4 h-4" />
+                <Maximize2 className="w-4 h-4" aria-hidden="true" />
               </button>
 
               <button
+                type="button"
                 onClick={handleDownload}
+                aria-label={isId ? 'Unduh gambar PNG' : 'Download PNG image'}
                 title={isId ? 'Unduh PNG' : 'Download PNG'}
                 className={`h-8 w-8 rounded-lg border transition flex items-center justify-center shrink-0 ${
                   isLight ? 'bg-white text-slate-700 border-slate-300' : 'bg-slate-900 text-slate-300 border-slate-700'
                 }`}
               >
-                <Download className="w-4 h-4 text-blue-500" />
+                <Download className="w-4 h-4 text-blue-500" aria-hidden="true" />
               </button>
 
               <button
+                type="button"
                 onClick={handleSave}
                 className="h-8 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-md transition active:scale-95 flex items-center gap-1 shrink-0 whitespace-nowrap"
               >
-                <Check className="w-4 h-4 shrink-0" />
+                <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="whitespace-nowrap hidden xs:inline">{isId ? 'Sisipkan' : 'Insert'}</span>
               </button>
             </div>
@@ -1451,20 +1516,23 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                 {isId ? 'Pengaturan Goresan' : 'Stroke Settings'}
               </span>
               <button
+                type="button"
                 onClick={() => setActivePopover('none')}
+                aria-label={t.close}
                 className="text-slate-400 hover:text-slate-200 p-1 rounded-lg"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
             <div className="space-y-3">
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="text-slate-500 dark:text-slate-400">{isId ? 'Ketebalan' : 'Thickness'}</span>
+                  <label htmlFor="draw-stroke-width" className="text-slate-500 dark:text-slate-400">{isId ? 'Ketebalan' : 'Thickness'}</label>
                   <span className="font-mono font-bold text-blue-500">{strokeWidth}px</span>
                 </div>
                 <input
+                  id="draw-stroke-width"
                   type="range"
                   min="1"
                   max="40"
@@ -1476,10 +1544,11 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
 
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="text-slate-500 dark:text-slate-400">{isId ? 'Opasitas' : 'Opacity'}</span>
+                  <label htmlFor="draw-stroke-opacity" className="text-slate-500 dark:text-slate-400">{isId ? 'Opasitas' : 'Opacity'}</label>
                   <span className="font-mono font-bold text-blue-500">{strokeOpacity}%</span>
                 </div>
                 <input
+                  id="draw-stroke-opacity"
                   type="range"
                   min="10"
                   max="100"
@@ -1517,14 +1586,16 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-700/30 mb-3">
               <span className="text-xs font-bold flex items-center gap-1.5">
-                <Palette className="w-3.5 h-3.5 text-blue-500" />
+                <Palette className="w-3.5 h-3.5 text-blue-500" aria-hidden="true" />
                 {isId ? 'Pilihan & Kustom Warna Coretan' : 'Stroke Color & Custom Palette'}
               </span>
               <button
+                type="button"
                 onClick={() => setActivePopover('none')}
+                aria-label={t.close}
                 className="text-slate-400 hover:text-slate-200 p-1 rounded-lg"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1533,33 +1604,40 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                 {isId ? 'Warna Populer:' : 'Curated Colors:'}
               </div>
               <div className="grid grid-cols-6 gap-2">
-                {PRESET_STROKE_COLORS.map((c) => (
-                  <button
-                    key={c.hex}
-                    onClick={() => {
-                      setStrokeColor(c.hex);
-                      setCustomStrokeHex(c.hex);
-                      if (tool === 'eraser' || tool === 'hand') setTool('pen');
-                    }}
-                    style={{ backgroundColor: c.hex }}
-                    title={`${c.name} (${c.hex})`}
-                    className={`h-8 rounded-lg border-2 transition-all relative flex items-center justify-center ${
-                      strokeColor.toLowerCase() === c.hex.toLowerCase()
-                        ? 'border-blue-500 scale-105 shadow-md ring-2 ring-blue-400/40'
-                        : isLight
-                        ? 'border-slate-300 hover:scale-105'
-                        : 'border-slate-600 hover:scale-105'
-                    }`}
-                  >
-                    {strokeColor.toLowerCase() === c.hex.toLowerCase() && (
-                      <span
-                        className={`text-xs font-bold ${c.hex === '#ffffff' ? 'text-black' : 'text-white'}`}
-                      >
-                        ✓
-                      </span>
-                    )}
-                  </button>
-                ))}
+                {PRESET_STROKE_COLORS.map((c) => {
+                  const isActive = strokeColor.toLowerCase() === c.hex.toLowerCase();
+                  return (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      onClick={() => {
+                        setStrokeColor(c.hex);
+                        setCustomStrokeHex(c.hex);
+                        if (tool === 'eraser' || tool === 'hand') setTool('pen');
+                      }}
+                      aria-label={`${c.name} (${c.hex})`}
+                      aria-pressed={isActive}
+                      style={{ backgroundColor: c.hex }}
+                      title={`${c.name} (${c.hex})`}
+                      className={`h-8 rounded-lg border-2 transition-all relative flex items-center justify-center ${
+                        isActive
+                          ? 'border-blue-500 scale-105 shadow-md ring-2 ring-blue-400/40'
+                          : isLight
+                          ? 'border-slate-300 hover:scale-105'
+                          : 'border-slate-600 hover:scale-105'
+                      }`}
+                    >
+                      {isActive && (
+                        <span
+                          aria-hidden="true"
+                          className={`text-xs font-bold ${c.hex === '#ffffff' ? 'text-black' : 'text-white'}`}
+                        >
+                          ✓
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1578,6 +1656,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                 >
                   <input
                     type="color"
+                    aria-label={isId ? 'Pemilih warna coretan' : 'Stroke color picker'}
                     value={strokeColor}
                     onChange={(e) => {
                       setStrokeColor(e.target.value);
@@ -1586,12 +1665,13 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     }}
                     className="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0"
                   />
-                  <Palette className="w-3.5 h-3.5 text-blue-500" />
+                  <Palette className="w-3.5 h-3.5 text-blue-500" aria-hidden="true" />
                 </label>
 
                 <input
                   type="text"
                   value={customStrokeHex}
+                  aria-label={isId ? 'Kode hex warna coretan' : 'Stroke color hex code'}
                   onChange={(e) => {
                     const val = e.target.value;
                     setCustomStrokeHex(val);
@@ -1608,11 +1688,12 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                   }`}
                 />
                 <button
+                  type="button"
                   onClick={() => handleSaveCustomStroke(strokeColor)}
                   title={isId ? 'Simpan ke palet favorit' : 'Save to personal palette'}
                   className="px-3 py-1.5 rounded-r bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1 transition shadow-xs"
                 >
-                  <Plus className="w-3 h-3" />
+                  <Plus className="w-3 h-3" aria-hidden="true" />
                   <span>{isId ? 'Simpan' : 'Save'}</span>
                 </button>
               </div>
@@ -1624,31 +1705,39 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                   {isId ? 'Palet Kustom Tersimpan:' : 'Saved Palette Slots:'}
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {savedStrokeColors.map((sc) => (
-                    <div key={sc} className="group relative">
-                      <button
-                        onClick={() => {
-                          setStrokeColor(sc);
-                          setCustomStrokeHex(sc);
-                          if (tool === 'eraser' || tool === 'hand') setTool('pen');
-                        }}
-                        style={{ backgroundColor: sc }}
-                        title={sc}
-                        className={`w-7 h-7 rounded-full border transition-all ${
-                          strokeColor.toLowerCase() === sc.toLowerCase()
-                            ? 'border-blue-500 scale-110 ring-2 ring-blue-400/40'
-                            : 'border-black/30 hover:scale-105'
-                        }`}
-                      />
-                      <button
-                        onClick={(e) => handleRemoveCustomStroke(sc, e)}
-                        title={isId ? 'Hapus' : 'Delete'}
-                        className="hidden group-hover:flex absolute -top-1 -right-1 w-4 h-4 bg-red-600 text-white rounded-full items-center justify-center text-[10px] shadow-xs"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
+                  {savedStrokeColors.map((sc) => {
+                    const isActive = strokeColor.toLowerCase() === sc.toLowerCase();
+                    return (
+                      <div key={sc} className="group relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStrokeColor(sc);
+                            setCustomStrokeHex(sc);
+                            if (tool === 'eraser' || tool === 'hand') setTool('pen');
+                          }}
+                          aria-label={`${isId ? 'Pilih warna kustom' : 'Select custom color'} ${sc}`}
+                          aria-pressed={isActive}
+                          style={{ backgroundColor: sc }}
+                          title={sc}
+                          className={`w-7 h-7 rounded-full border transition-all ${
+                            isActive
+                              ? 'border-blue-500 scale-110 ring-2 ring-blue-400/40'
+                              : 'border-black/30 hover:scale-105'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={(e) => handleRemoveCustomStroke(sc, e)}
+                          aria-label={`${isId ? 'Hapus warna kustom' : 'Delete custom color'} ${sc}`}
+                          title={isId ? 'Hapus' : 'Delete'}
+                          className="hidden group-hover:flex focus:flex absolute -top-1 -right-1 w-4 h-4 bg-red-600 text-white rounded-full items-center justify-center text-[10px] shadow-xs"
+                        >
+                          <span aria-hidden="true">×</span>
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1666,14 +1755,16 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-700/30 mb-3">
               <span className="text-xs font-bold flex items-center gap-1.5">
-                <PaintBucket className="w-3.5 h-3.5 text-amber-500" />
+                <PaintBucket className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
                 {isId ? 'Warna Latar & Pola Kertas' : 'Canvas Background & Paper Grid'}
               </span>
               <button
+                type="button"
                 onClick={() => setActivePopover('none')}
+                aria-label={t.close}
                 className="text-slate-400 hover:text-slate-200 p-1 rounded-lg"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1732,6 +1823,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                 >
                   <input
                     type="color"
+                    aria-label={isId ? 'Pemilih warna latar kanvas' : 'Canvas background color picker'}
                     value={bgColor === 'transparent' ? '#ffffff' : bgColor}
                     onChange={(e) => {
                       setBgColor(e.target.value);
@@ -1739,12 +1831,13 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     }}
                     className="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0"
                   />
-                  <PaintBucket className="w-3.5 h-3.5 text-amber-500" />
+                  <PaintBucket className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
                 </label>
 
                 <input
                   type="text"
                   value={customBgHex}
+                  aria-label={isId ? 'Kode hex warna latar kanvas' : 'Canvas background hex code'}
                   onChange={(e) => {
                     const val = e.target.value;
                     setCustomBgHex(val);
@@ -1760,11 +1853,12 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                   }`}
                 />
                 <button
+                  type="button"
                   onClick={() => handleSaveCustomBg(bgColor !== 'transparent' ? bgColor : customBgHex)}
                   title={isId ? 'Simpan latar' : 'Save background'}
                   className="px-3 py-1.5 rounded-r bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium flex items-center gap-1 transition shadow-xs"
                 >
-                  <Plus className="w-3 h-3" />
+                  <Plus className="w-3 h-3" aria-hidden="true" />
                   <span>{isId ? 'Simpan' : 'Save'}</span>
                 </button>
               </div>
@@ -1776,7 +1870,9 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
               </div>
               <div className="grid grid-cols-4 gap-1.5 mb-2">
                 <button
+                  type="button"
                   onClick={() => setPaperPattern('none')}
+                  aria-pressed={paperPattern === 'none'}
                   className={`px-2 py-1.5 rounded-lg text-xs font-medium border transition text-center ${
                     paperPattern === 'none'
                       ? 'bg-blue-600 text-white font-bold'
@@ -1789,7 +1885,9 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setPaperPattern('grid')}
+                  aria-pressed={paperPattern === 'grid'}
                   className={`flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-xs font-medium border transition ${
                     paperPattern === 'grid'
                       ? 'bg-blue-600 text-white font-bold'
@@ -1798,12 +1896,14 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <Grid className="w-3 h-3 text-blue-400" />
+                  <Grid className="w-3 h-3 text-blue-400" aria-hidden="true" />
                   <span>Grid</span>
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setPaperPattern('dots')}
+                  aria-pressed={paperPattern === 'dots'}
                   className={`flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-xs font-medium border transition ${
                     paperPattern === 'dots'
                       ? 'bg-blue-600 text-white font-bold'
@@ -1812,12 +1912,14 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <CircleDot className="w-3 h-3 text-purple-400" />
+                  <CircleDot className="w-3 h-3 text-purple-400" aria-hidden="true" />
                   <span>Titik</span>
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setPaperPattern('ruled')}
+                  aria-pressed={paperPattern === 'ruled'}
                   className={`flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-xs font-medium border transition ${
                     paperPattern === 'ruled'
                       ? 'bg-blue-600 text-white font-bold'
@@ -1826,7 +1928,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <AlignJustify className="w-3 h-3 text-emerald-400" />
+                  <AlignJustify className="w-3 h-3 text-emerald-400" aria-hidden="true" />
                   <span>Garis</span>
                 </button>
               </div>
@@ -1857,14 +1959,16 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-700/30 mb-3">
               <span className="text-xs font-bold flex items-center gap-1.5">
-                <Maximize2 className="w-3.5 h-3.5 text-emerald-500" />
+                <Maximize2 className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
                 {isId ? 'Ukuran Kanvas & Akurasi Hasil Catatan' : 'Canvas Size & Note Accuracy'}
               </span>
               <button
+                type="button"
                 onClick={() => setActivePopover('none')}
+                aria-label={t.close}
                 className="text-slate-400 hover:text-slate-200 p-1 rounded-lg"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1882,7 +1986,9 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                   return (
                     <button
                       key={p.id}
+                      type="button"
                       onClick={() => handleSelectPreset(p.id)}
+                      aria-pressed={isSelected}
                       className={`px-2 py-1.5 rounded-lg text-xs font-medium border transition text-center flex flex-col items-center justify-center min-h-[46px] ${
                         isSelected
                           ? 'bg-emerald-600 text-white font-bold ring-2 ring-emerald-400/40 shadow-xs'
@@ -1916,6 +2022,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                   step="50"
                   value={customWidth}
                   onChange={(e) => handleCustomWidthChange(Number(e.target.value))}
+                  aria-label={isId ? 'Lebar kanvas kustom dalam piksel' : 'Custom canvas width in pixels'}
                   className={`w-20 px-2 py-1 rounded text-xs border font-mono font-medium ${
                     isLight
                       ? 'bg-white border-slate-300 text-slate-800'
@@ -1923,7 +2030,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                   }`}
                   placeholder="Lebar"
                 />
-                <span className="text-xs text-slate-500">×</span>
+                <span className="text-xs text-slate-400" aria-hidden="true">×</span>
                 <input
                   type="number"
                   min="150"
@@ -1931,6 +2038,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                   step="50"
                   value={customHeight}
                   onChange={(e) => handleCustomHeightChange(Number(e.target.value))}
+                  aria-label={isId ? 'Tinggi kanvas kustom dalam piksel' : 'Custom canvas height in pixels'}
                   className={`w-20 px-2 py-1 rounded text-xs border font-mono font-medium ${
                     isLight
                       ? 'bg-white border-slate-300 text-slate-800'
@@ -1940,7 +2048,10 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                 />
 
                 <button
+                  type="button"
                   onClick={() => setLockAspectRatio(!lockAspectRatio)}
+                  aria-label={lockAspectRatio ? (isId ? 'Buka kunci rasio aspek' : 'Unlock aspect ratio') : (isId ? 'Kunci rasio aspek' : 'Lock aspect ratio')}
+                  aria-pressed={lockAspectRatio}
                   title={lockAspectRatio ? 'Rasio terkunci' : 'Kunci rasio aspek'}
                   className={`p-1.5 rounded border transition ${
                     lockAspectRatio
@@ -1950,11 +2061,13 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
                   }`}
                 >
-                  {lockAspectRatio ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                  {lockAspectRatio ? <Lock className="w-3.5 h-3.5" aria-hidden="true" /> : <Unlock className="w-3.5 h-3.5" aria-hidden="true" />}
                 </button>
 
                 <button
+                  type="button"
                   onClick={handleSwapDimensions}
+                  aria-label={isId ? 'Tukar lebar dan tinggi kanvas' : 'Swap canvas width and height'}
                   title="Tukar Lebar & Tinggi (Putar Orientasi)"
                   className={`p-1.5 rounded border transition ${
                     isLight
@@ -1962,10 +2075,11 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
                   }`}
                 >
-                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                  <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => {
                     setPreset('custom');
                     initCanvas(customWidth, customHeight, true, 'custom');
@@ -2083,7 +2197,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
         {/* FULL-HEIGHT DYNAMIC CANVAS DRAWING AREA */}
         <div
           ref={containerRef}
-          onClick={() => {
+          onPointerDown={() => {
             if (activePopover !== 'none') setActivePopover('none');
           }}
           className={`flex-1 w-full h-full relative overflow-hidden touch-none flex flex-col items-center justify-center p-2 pb-16 md:p-5 select-none transition-colors ${
@@ -2114,9 +2228,9 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
           >
             {/* Note simulation header */}
             {previewInNoteScale && (
-              <div className="w-full flex items-center justify-between pb-2 mb-2 sm:pb-3 sm:mb-3 border-b border-dashed border-slate-300 dark:border-slate-700 text-xs font-mono text-slate-500">
+              <div className="w-full flex items-center justify-between pb-2 mb-2 sm:pb-3 sm:mb-3 border-b border-dashed border-slate-300 dark:border-slate-700 text-xs font-mono text-slate-400">
                 <div className="flex items-center gap-1.5 sm:gap-2">
-                  <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500 shrink-0" />
+                  <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500 shrink-0" aria-hidden="true" />
                   <span className="font-semibold text-slate-700 dark:text-slate-300 text-[11px] sm:text-xs">
                     {isId ? 'Simulasi di Catatan' : 'Note Simulation'}
                   </span>
@@ -2183,6 +2297,12 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
               {/* Responsive interactive Canvas */}
               <canvas
                 ref={canvasRef}
+                role="img"
+                aria-label={
+                  isId
+                    ? `Area kanvas menggambar ${actualDimensions.width} kali ${actualDimensions.height} piksel`
+                    : `Drawing canvas ${actualDimensions.width} by ${actualDimensions.height} pixels`
+                }
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}
@@ -2204,13 +2324,15 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
             }`}
           >
             <button
+              type="button"
               onClick={() => togglePopover('size')}
+              aria-expanded={activePopover === 'size'}
               title={isId ? 'Atur Ukuran & Rasio Kanvas' : 'Set Canvas Size & Aspect Ratio'}
               className="flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 transition cursor-pointer"
             >
-              <Maximize2 className="w-3 h-3 text-emerald-500 shrink-0" />
+              <Maximize2 className="w-3 h-3 text-emerald-500 shrink-0" aria-hidden="true" />
               <span>{CANVAS_PRESETS.find((p) => p.id === preset)?.ratio || 'Kustom'}</span>
-              <ChevronDown className="w-3 h-3 opacity-60" />
+              <ChevronDown className="w-3 h-3 opacity-60" aria-hidden="true" />
             </button>
             <span>•</span>
             <span>({actualDimensions.width} × {actualDimensions.height} px)</span>
@@ -2236,7 +2358,9 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
           >
             {/* Quick Size / Ratio Popover Toggle at bottom */}
             <button
+              type="button"
               onClick={() => togglePopover('size')}
+              aria-expanded={activePopover === 'size'}
               title={isId ? 'Atur Ukuran Kanvas & Resolusi' : 'Canvas Size & Ratio'}
               className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition active:scale-95 ${
                 activePopover === 'size'
@@ -2246,7 +2370,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                   : 'hover:bg-slate-800 text-slate-300'
               }`}
             >
-              <Maximize2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <Maximize2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
               <span>{CANVAS_PRESETS.find((p) => p.id === preset)?.ratio || 'Kustom'}</span>
             </button>
 
@@ -2254,8 +2378,10 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
 
             {/* Zoom Out Button */}
             <button
+              type="button"
               onClick={handleZoomOut}
               disabled={zoomLevel <= 0.3}
+              aria-label={isId ? 'Perkecil kanvas' : 'Zoom out canvas'}
               title={isId ? 'Perkecil (Zoom Out)' : 'Zoom Out'}
               className={`p-1.5 rounded-lg transition active:scale-95 ${
                 zoomLevel <= 0.3
@@ -2265,11 +2391,12 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                   : 'hover:bg-slate-800 text-slate-300'
               }`}
             >
-              <ZoomOut className="w-4 h-4" />
+              <ZoomOut className="w-4 h-4" aria-hidden="true" />
             </button>
 
             {/* Clickable Zoom Level indicator */}
             <button
+              type="button"
               onClick={handleResetZoom}
               title={isId ? 'Klik untuk reset zoom ke 100%' : 'Click to reset zoom to 100%'}
               className={`px-2 py-1 rounded-lg text-xs font-mono font-bold transition hover:scale-105 ${
@@ -2285,8 +2412,10 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
 
             {/* Zoom In Button */}
             <button
+              type="button"
               onClick={handleZoomIn}
               disabled={zoomLevel >= 4.0}
+              aria-label={isId ? 'Perbesar kanvas' : 'Zoom in canvas'}
               title={isId ? 'Perbesar (Zoom In)' : 'Zoom In'}
               className={`p-1.5 rounded-lg transition active:scale-95 ${
                 zoomLevel >= 4.0
@@ -2296,14 +2425,17 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                   : 'hover:bg-slate-800 text-slate-300'
               }`}
             >
-              <ZoomIn className="w-4 h-4" />
+              <ZoomIn className="w-4 h-4" aria-hidden="true" />
             </button>
 
             <div className="h-4 w-px bg-slate-300 dark:bg-slate-700 mx-0.5" />
 
             {/* Hand Pan Tool Toggle */}
             <button
+              type="button"
               onClick={() => setTool((prev) => (prev === 'hand' ? 'pen' : 'hand'))}
+              aria-label={isId ? 'Alat geser kanvas' : 'Pan canvas tool'}
+              aria-pressed={tool === 'hand'}
               title={
                 tool === 'hand'
                   ? isId
@@ -2321,19 +2453,21 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                   : 'hover:bg-slate-800 text-slate-300'
               }`}
             >
-              <Hand className="w-4 h-4" />
+              <Hand className="w-4 h-4" aria-hidden="true" />
             </button>
 
             {/* Reset View Button */}
             {(zoomLevel !== 1 || panOffset.x !== 0 || panOffset.y !== 0) && (
               <button
+                type="button"
                 onClick={handleResetZoom}
+                aria-label={isId ? 'Reset posisi dan zoom kanvas' : 'Reset canvas view to 100%'}
                 title={isId ? 'Reset Posisi & Zoom ke 100%' : 'Reset View to 100%'}
                 className={`p-1.5 rounded-lg transition active:scale-95 ${
                   isLight ? 'hover:bg-slate-100 text-slate-600' : 'hover:bg-slate-800 text-slate-400'
                 }`}
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -2343,6 +2477,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
             <div className="md:hidden absolute top-2.5 right-2.5 z-30 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/90 text-white text-xs font-mono shadow-lg border border-slate-700/80 backdrop-blur-md animate-in fade-in">
               <span className="text-blue-400 font-bold">{Math.round(zoomLevel * 100)}%</span>
               <button
+                type="button"
                 onClick={handleResetZoom}
                 className="px-1.5 py-0.5 rounded-full bg-blue-600 hover:bg-blue-500 text-[10px] font-semibold transition"
               >
@@ -2363,9 +2498,16 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
               }`}
             >
               {/* Primary Drawing Tool Switcher */}
-              <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0">
+              <div
+                role="group"
+                aria-label={isId ? 'Alat gambar' : 'Drawing tools'}
+                className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0"
+              >
                 <button
+                  type="button"
                   onClick={() => setTool('pen')}
+                  aria-label={isId ? 'Pena halus' : 'Fine pen'}
+                  aria-pressed={tool === 'pen'}
                   title={isId ? 'Pena' : 'Pen'}
                   className={`h-8 w-8 rounded-lg transition shrink-0 flex items-center justify-center ${
                     tool === 'pen'
@@ -2375,11 +2517,14 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'text-slate-400'
                   }`}
                 >
-                  <PenTool className="w-4 h-4" />
+                  <PenTool className="w-4 h-4" aria-hidden="true" />
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setTool('brush')}
+                  aria-label={isId ? 'Spidol kuas' : 'Brush marker'}
+                  aria-pressed={tool === 'brush'}
                   title={isId ? 'Spidol' : 'Marker'}
                   className={`h-8 w-8 rounded-lg transition shrink-0 flex items-center justify-center ${
                     tool === 'brush'
@@ -2389,11 +2534,14 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'text-slate-400'
                   }`}
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setTool('highlighter')}
+                  aria-label={isId ? 'Stabilo' : 'Highlighter'}
+                  aria-pressed={tool === 'highlighter'}
                   title={isId ? 'Stabilo' : 'Highlighter'}
                   className={`h-8 w-8 rounded-lg transition shrink-0 flex items-center justify-center ${
                     tool === 'highlighter'
@@ -2403,11 +2551,14 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'text-slate-400'
                   }`}
                 >
-                  <Highlighter className="w-4 h-4" />
+                  <Highlighter className="w-4 h-4" aria-hidden="true" />
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setTool('eraser')}
+                  aria-label={isId ? 'Penghapus' : 'Eraser'}
+                  aria-pressed={tool === 'eraser'}
                   title={isId ? 'Penghapus' : 'Eraser'}
                   className={`h-8 w-8 rounded-lg transition shrink-0 flex items-center justify-center ${
                     tool === 'eraser'
@@ -2417,7 +2568,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                       : 'text-slate-400'
                   }`}
                 >
-                  <Eraser className="w-4 h-4" />
+                  <Eraser className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
 
@@ -2425,7 +2576,9 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
 
               {/* Stroke Size Button */}
               <button
+                type="button"
                 onClick={() => togglePopover('brush')}
+                aria-expanded={activePopover === 'brush'}
                 title={isId ? 'Tebal Kuas' : 'Size'}
                 className={`px-2 h-8 rounded-xl border text-xs font-mono font-bold transition shrink-0 flex items-center justify-center gap-1 ${
                   activePopover === 'brush'
@@ -2435,13 +2588,16 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'bg-slate-900 text-slate-300 border-slate-700'
                 }`}
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{strokeWidth}p</span>
               </button>
 
               {/* Color Button with Color Swatch */}
               <button
+                type="button"
                 onClick={() => togglePopover('color')}
+                aria-label={isId ? 'Pilih warna coretan' : 'Select stroke color'}
+                aria-expanded={activePopover === 'color'}
                 title={isId ? 'Warna Coretan' : 'Color'}
                 className={`h-8 w-8 rounded-xl border transition shrink-0 flex items-center justify-center ${
                   activePopover === 'color'
@@ -2459,7 +2615,10 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
 
               {/* Paper Pattern & Background Button */}
               <button
+                type="button"
                 onClick={() => togglePopover('bg')}
+                aria-label={isId ? 'Warna latar dan pola kertas' : 'Background color and paper pattern'}
+                aria-expanded={activePopover === 'bg'}
                 title={isId ? 'Latar & Pola' : 'Background'}
                 className={`h-8 w-8 rounded-xl border transition shrink-0 flex items-center justify-center ${
                   activePopover === 'bg'
@@ -2469,12 +2628,14 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'bg-slate-900 text-slate-300 border-slate-700'
                 }`}
               >
-                <PaintBucket className="w-4 h-4 text-amber-500" />
+                <PaintBucket className="w-4 h-4 text-amber-500" aria-hidden="true" />
               </button>
 
               {/* Canvas Dimensions Button */}
               <button
+                type="button"
                 onClick={() => togglePopover('size')}
+                aria-expanded={activePopover === 'size'}
                 title={isId ? 'Ukuran Kanvas' : 'Size'}
                 className={`px-1.5 h-8 rounded-xl border transition shrink-0 flex items-center justify-center gap-1 text-xs font-semibold ${
                   activePopover === 'size'
@@ -2484,7 +2645,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'bg-slate-900 text-slate-300 border-slate-700'
                 }`}
               >
-                <Maximize2 className="w-4 h-4 text-emerald-500" />
+                <Maximize2 className="w-4 h-4 text-emerald-500" aria-hidden="true" />
                 <span className="text-[10px] font-mono">
                   {CANVAS_PRESETS.find((p) => p.id === preset)?.ratio || 'Kustom'}
                 </span>
@@ -2494,7 +2655,10 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
 
               {/* Hand Tool (Pan with 1 finger on mobile) */}
               <button
+                type="button"
                 onClick={() => setTool((prev) => (prev === 'hand' ? 'pen' : 'hand'))}
+                aria-label={isId ? 'Alat geser kanvas' : 'Pan canvas tool'}
+                aria-pressed={tool === 'hand'}
                 title={isId ? 'Geser Kanvas (Pan)' : 'Pan'}
                 className={`h-8 w-8 rounded-xl border transition shrink-0 flex items-center justify-center ${
                   tool === 'hand'
@@ -2504,7 +2668,7 @@ export const DrawingModal: React.FC<DrawingModalProps> = ({
                     : 'bg-slate-900 text-slate-300 border-slate-700'
                 }`}
               >
-                <Hand className="w-4 h-4" />
+                <Hand className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           </div>

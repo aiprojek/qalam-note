@@ -19,6 +19,8 @@ import {
   getAllCards,
   recordCardReview,
 } from '../../services/srs';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface SRSModalProps {
   isOpen: boolean;
@@ -47,6 +49,8 @@ export const SRSModal: React.FC<SRSModalProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [showSyntaxHelp, setShowSyntaxHelp] = useState(false);
   const [sessionCompletedCount, setSessionCompletedCount] = useState(0);
+  const t = getT(language);
+  const modalRef = useFocusTrap<HTMLDivElement>(isOpen, onClose);
 
   // Sync cards from notes into database and load due cards
   const loadDeck = useCallback(async () => {
@@ -144,6 +148,10 @@ export const SRSModal: React.FC<SRSModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200">
       <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="srs-modal-title"
         className={`w-full max-w-2xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[92vh] ${
           isLight ? 'bg-white border-slate-200 text-slate-800' : 'bg-slate-900 border-slate-800 text-slate-200'
         }`}
@@ -152,18 +160,18 @@ export const SRSModal: React.FC<SRSModalProps> = ({
         <div className="flex items-center justify-between p-4 border-b border-slate-700/40">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-purple-500/10 text-purple-400">
-              <GraduationCap className="w-5 h-5 shrink-0" />
+              <GraduationCap className="w-5 h-5 shrink-0" aria-hidden="true" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm sm:text-base font-bold">
+                <h2 id="srs-modal-title" className="text-sm sm:text-base font-bold">
                   {isId ? 'Tinjau Flashcard & Spaced Repetition' : 'Flashcards & Spaced Repetition (SRS)'}
                 </h2>
                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold bg-purple-500/10 text-purple-400 border border-purple-500/20">
                   SM-2
                 </span>
               </div>
-              <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              <p className={`text-xs ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                 {isId
                   ? 'Optimalkan ingatan jangka panjang dengan interval bertahap'
                   : 'Retain knowledge with optimal spaced review intervals'}
@@ -175,21 +183,24 @@ export const SRSModal: React.FC<SRSModalProps> = ({
             <button
               type="button"
               onClick={() => setShowSyntaxHelp((s) => !s)}
+              aria-label={isId ? 'Petunjuk format flashcard' : 'Flashcard syntax guide'}
+              aria-expanded={showSyntaxHelp}
               title={isId ? 'Petunjuk Format Flashcard' : 'Flashcard Syntax Guide'}
               className={`p-1.5 rounded-lg transition ${
-                isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-slate-800 text-slate-400'
+                isLight ? 'hover:bg-slate-100 text-slate-600' : 'hover:bg-slate-800 text-slate-400'
               }`}
             >
-              <HelpCircle className="w-4 h-4" />
+              <HelpCircle className="w-4 h-4" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={onClose}
+              aria-label={t.close}
               className={`p-1.5 rounded-lg transition ${
-                isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-slate-800 text-slate-400'
+                isLight ? 'hover:bg-slate-100 text-slate-600' : 'hover:bg-slate-800 text-slate-400'
               }`}
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -200,11 +211,12 @@ export const SRSModal: React.FC<SRSModalProps> = ({
         }`}>
           <div className="flex items-center gap-2">
             <span className="text-slate-400 font-medium">{isId ? 'Pilihan Dek:' : 'Deck Scope:'}</span>
-            <div className="flex items-center bg-black/10 dark:bg-white/5 p-0.5 rounded-lg">
+            <div role="group" aria-label={isId ? 'Pilihan dek flashcard' : 'Flashcard deck scope'} className="flex items-center bg-black/10 dark:bg-white/5 p-0.5 rounded-lg">
               {activeNote && (
                 <button
                   type="button"
                   onClick={() => setDeckScope('current')}
+                  aria-pressed={deckScope === 'current'}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
                     deckScope === 'current'
                       ? 'bg-blue-600 text-white shadow-2xs'
@@ -217,6 +229,7 @@ export const SRSModal: React.FC<SRSModalProps> = ({
               <button
                 type="button"
                 onClick={() => setDeckScope('all')}
+                aria-pressed={deckScope === 'all'}
                 className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
                   deckScope === 'all'
                     ? 'bg-blue-600 text-white shadow-2xs'
@@ -237,10 +250,11 @@ export const SRSModal: React.FC<SRSModalProps> = ({
             <button
               type="button"
               onClick={loadDeck}
+              aria-label={isId ? 'Muat ulang kartu' : 'Reload cards'}
               title={isId ? 'Muat Ulang Kartu' : 'Reload Cards'}
               className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200"
             >
-              <RotateCw className="w-3.5 h-3.5" />
+              <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -251,7 +265,7 @@ export const SRSModal: React.FC<SRSModalProps> = ({
             isLight ? 'bg-purple-50/70 border-purple-200 text-purple-950' : 'bg-purple-950/20 border-purple-900/60 text-purple-200'
           }`}>
             <div className="font-bold flex items-center gap-1.5 text-purple-400">
-              <Sparkles className="w-3.5 h-3.5" />
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isId ? 'Cara Menulis Flashcard di Catatan Anda:' : 'How to write Flashcards in your notes:'}</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-[11px]">
@@ -274,15 +288,15 @@ export const SRSModal: React.FC<SRSModalProps> = ({
         {/* Main Content Area */}
         <div className="flex-1 p-5 sm:p-6 overflow-y-auto flex flex-col justify-between min-h-[320px]">
           {isLoading ? (
-            <div className="flex flex-col items-center justify-center flex-1 py-12 text-slate-400 space-y-3">
-              <RotateCw className="w-8 h-8 animate-spin text-purple-400" />
+            <div role="status" aria-live="polite" className="flex flex-col items-center justify-center flex-1 py-12 text-slate-400 space-y-3">
+              <RotateCw className="w-8 h-8 animate-spin text-purple-400" aria-hidden="true" />
               <p className="text-xs">{isId ? 'Menyiapkan flashcard & jadwal peninjauan...' : 'Preparing flashcard deck...'}</p>
             </div>
           ) : isFinished ? (
             /* Finished celebration screen */
             <div className="flex flex-col items-center justify-center flex-1 py-8 text-center space-y-4">
               <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shadow-lg">
-                <CheckCircle2 className="w-8 h-8" />
+                <CheckCircle2 className="w-8 h-8" aria-hidden="true" />
               </div>
               <div>
                 <h3 className="text-base sm:text-lg font-bold">
@@ -324,7 +338,7 @@ export const SRSModal: React.FC<SRSModalProps> = ({
               {/* Origin Note Badge */}
               {currentCard.note_title && (
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                  <BookOpen className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                  <BookOpen className="w-3.5 h-3.5 text-blue-400 shrink-0" aria-hidden="true" />
                   <span className="truncate">{currentCard.note_title}</span>
                 </div>
               )}
@@ -412,7 +426,7 @@ export const SRSModal: React.FC<SRSModalProps> = ({
                       <span className="text-[10px] opacity-75 font-mono mt-0.5">6h (4)</span>
                     </button>
                   </div>
-                  <p className="text-center text-[10px] text-slate-500">
+                  <p className={`text-center text-[10px] ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                     {isId ? 'Gunakan tombol keyboard 1, 2, 3, atau 4 untuk menilai' : 'Use keyboard keys 1, 2, 3, or 4 to rate'}
                   </p>
                 </div>

@@ -132,6 +132,13 @@ export const EditorContextMenu: React.FC<EditorContextMenuProps> = ({
     <div
       ref={menuRef}
       role="menu"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          onClose();
+        }
+      }}
       style={{
         position: 'fixed',
         left: `${coords.left}px`,
@@ -227,69 +234,81 @@ export const EditorContextMenu: React.FC<EditorContextMenuProps> = ({
 
       {/* Group 2: Quick Inline Formatting */}
       <div className="px-2 py-0.5">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1 px-1">
+        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1 px-1">
           {isId ? 'Format Teks' : 'Formatting'}
         </div>
         <div className="grid grid-cols-6 gap-1">
           <button
             type="button"
+            role="menuitem"
             onClick={() => handleAction(() => onCommand('bold'))}
+            aria-label={isId ? 'Tebal (Ctrl+B)' : 'Bold (Ctrl+B)'}
             title={isId ? 'Tebal (Ctrl+B)' : 'Bold (Ctrl+B)'}
             className={`p-1.5 rounded flex items-center justify-center transition ${
               isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-slate-800 text-slate-300'
             }`}
           >
-            <Bold className="w-3.5 h-3.5" />
+            <Bold className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
+            role="menuitem"
             onClick={() => handleAction(() => onCommand('italic'))}
+            aria-label={isId ? 'Miring (Ctrl+I)' : 'Italic (Ctrl+I)'}
             title={isId ? 'Miring (Ctrl+I)' : 'Italic (Ctrl+I)'}
             className={`p-1.5 rounded flex items-center justify-center transition ${
               isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-slate-800 text-slate-300'
             }`}
           >
-            <Italic className="w-3.5 h-3.5" />
+            <Italic className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
+            role="menuitem"
             onClick={() => handleAction(() => onCommand('underline'))}
+            aria-label={isId ? 'Garis Bawah (Ctrl+U)' : 'Underline (Ctrl+U)'}
             title={isId ? 'Garis Bawah (Ctrl+U)' : 'Underline (Ctrl+U)'}
             className={`p-1.5 rounded flex items-center justify-center transition ${
               isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-slate-800 text-slate-300'
             }`}
           >
-            <Underline className="w-3.5 h-3.5" />
+            <Underline className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
+            role="menuitem"
             onClick={() => handleAction(() => onCommand('strikethrough'))}
+            aria-label={isId ? 'Coret Teks' : 'Strikethrough'}
             title={isId ? 'Coret Teks' : 'Strikethrough'}
             className={`p-1.5 rounded flex items-center justify-center transition ${
               isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-slate-800 text-slate-300'
             }`}
           >
-            <Strikethrough className="w-3.5 h-3.5" />
+            <Strikethrough className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
+            role="menuitem"
             onClick={() => handleAction(() => onCommand('highlight'))}
+            aria-label={isId ? 'Sorot Teks (Highlight)' : 'Highlight'}
             title={isId ? 'Sorot Teks (Highlight)' : 'Highlight'}
             className={`p-1.5 rounded flex items-center justify-center transition ${
               isLight ? 'hover:bg-amber-100 text-amber-700' : 'hover:bg-amber-950/50 text-amber-300'
             }`}
           >
-            <Highlighter className="w-3.5 h-3.5" />
+            <Highlighter className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
+            role="menuitem"
             onClick={() => handleAction(() => onCommand('code-inline'))}
+            aria-label={isId ? 'Kode Segaris' : 'Inline Code'}
             title={isId ? 'Kode Segaris' : 'Inline Code'}
             className={`p-1.5 rounded flex items-center justify-center transition ${
               isLight ? 'hover:bg-slate-100 text-emerald-700' : 'hover:bg-slate-800 text-emerald-400'
             }`}
           >
-            <Code className="w-3.5 h-3.5" />
+            <Code className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>

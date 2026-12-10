@@ -13,6 +13,8 @@ import {
   Sliders,
   Table as TableIcon,
 } from 'lucide-react';
+import { getT } from '../../utils/i18n';
+import { useRovingToolbar } from '../../hooks/useRovingToolbar';
 import type { AppLanguage } from '../../types';
 
 interface TableControlsProps {
@@ -37,6 +39,12 @@ export const TableControls: React.FC<TableControlsProps> = ({
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
   const [showDensityMenu, setShowDensityMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const t = getT(language);
+  const { onKeyDown: handleToolbarKeyDown, onFocusCapture: handleToolbarFocusCapture } = useRovingToolbar(
+    menuRef,
+    'horizontal',
+    [showDensityMenu, activeTable]
+  );
 
   // Calculate current row & column indices
   const getTableInfo = () => {
@@ -315,6 +323,18 @@ export const TableControls: React.FC<TableControlsProps> = ({
   return (
     <div
       ref={menuRef}
+      role="toolbar"
+      aria-label={t.toolbar_table}
+      aria-orientation="horizontal"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          if (showDensityMenu) setShowDensityMenu(false);
+          else onClose();
+          return;
+        }
+        handleToolbarKeyDown(e);
+      }}
+      onFocusCapture={handleToolbarFocusCapture}
       style={coords ? { top: coords.top, left: coords.left } : undefined}
       className={`table-action-toolbar absolute z-30 flex items-center flex-wrap gap-1 p-1 rounded-xl shadow-xl border text-xs select-none backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 max-w-[95vw] ${
         isLight
@@ -329,14 +349,14 @@ export const TableControls: React.FC<TableControlsProps> = ({
       {/* Position Badge & Label */}
       <div
         className={`px-2 py-1 flex items-center gap-1.5 font-medium text-[11px] border-r ${
-          isLight ? 'border-slate-200 text-slate-600' : 'border-slate-700/70 text-slate-400'
+          isLight ? 'border-slate-200 text-slate-600' : 'border-slate-700/70 text-slate-300'
         }`}
       >
-        <TableIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+        <TableIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
         <span className="hidden sm:inline font-mono">
           {language === 'id' ? `B${currentRowIdx + 1} : K${currentColIdx + 1}` : `R${currentRowIdx + 1} : C${currentColIdx + 1}`}
         </span>
-        <span className="text-[10px] opacity-70">
+        <span className="text-[10px] opacity-80">
           ({totalRows}×{totalCols})
         </span>
       </div>
@@ -347,11 +367,12 @@ export const TableControls: React.FC<TableControlsProps> = ({
           type="button"
           onClick={handleInsertRowAbove}
           title={language === 'id' ? 'Sisipkan Baris di Atas' : 'Insert Row Above'}
+          aria-label={language === 'id' ? 'Sisipkan Baris di Atas' : 'Insert Row Above'}
           className={`flex items-center gap-1 px-2 py-1 rounded-md transition ${
             isLight ? 'hover:bg-slate-100 text-slate-700 hover:text-slate-950' : 'hover:bg-slate-700/70 text-slate-300 hover:text-white'
           }`}
         >
-          <ArrowUp className="w-3 h-3 text-blue-500" />
+          <ArrowUp className="w-3 h-3 text-blue-500" aria-hidden="true" />
           <span className="text-[11px] hidden md:inline">{language === 'id' ? '+ Baris Atas' : '+ Row Above'}</span>
         </button>
 
@@ -359,11 +380,12 @@ export const TableControls: React.FC<TableControlsProps> = ({
           type="button"
           onClick={handleInsertRowBelow}
           title={language === 'id' ? 'Sisipkan Baris di Bawah' : 'Insert Row Below'}
+          aria-label={language === 'id' ? 'Sisipkan Baris di Bawah' : 'Insert Row Below'}
           className={`flex items-center gap-1 px-2 py-1 rounded-md transition ${
             isLight ? 'hover:bg-slate-100 text-slate-700 hover:text-slate-950' : 'hover:bg-slate-700/70 text-slate-300 hover:text-white'
           }`}
         >
-          <ArrowDown className="w-3 h-3 text-blue-500" />
+          <ArrowDown className="w-3 h-3 text-blue-500" aria-hidden="true" />
           <span className="text-[11px] hidden md:inline">{language === 'id' ? '+ Baris Bawah' : '+ Row Below'}</span>
         </button>
 
@@ -371,15 +393,16 @@ export const TableControls: React.FC<TableControlsProps> = ({
           type="button"
           onClick={handleDeleteRow}
           title={language === 'id' ? 'Hapus Baris Ini' : 'Delete Current Row'}
+          aria-label={language === 'id' ? 'Hapus Baris Ini' : 'Delete Current Row'}
           className={`p-1 rounded-md transition ${
             isLight ? 'hover:bg-rose-50 text-rose-600' : 'hover:bg-rose-950/40 text-rose-400'
           }`}
         >
-          <Trash2 className="w-3.5 h-3.5" />
+          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
 
-      <div className={`h-4 w-px mx-0.5 ${isLight ? 'bg-slate-200' : 'bg-slate-700'}`} />
+      <div aria-hidden="true" className={`h-4 w-px mx-0.5 ${isLight ? 'bg-slate-200' : 'bg-slate-700'}`} />
 
       {/* Column Operations */}
       <div className="flex items-center gap-0.5">
@@ -387,11 +410,12 @@ export const TableControls: React.FC<TableControlsProps> = ({
           type="button"
           onClick={handleInsertColumnLeft}
           title={language === 'id' ? 'Sisipkan Kolom di Kiri' : 'Insert Column Left'}
+          aria-label={language === 'id' ? 'Sisipkan Kolom di Kiri' : 'Insert Column Left'}
           className={`flex items-center gap-1 px-2 py-1 rounded-md transition ${
             isLight ? 'hover:bg-slate-100 text-slate-700 hover:text-slate-950' : 'hover:bg-slate-700/70 text-slate-300 hover:text-white'
           }`}
         >
-          <ArrowLeft className="w-3 h-3 text-emerald-500" />
+          <ArrowLeft className="w-3 h-3 text-emerald-500" aria-hidden="true" />
           <span className="text-[11px] hidden md:inline">{language === 'id' ? '+ Kolom Kiri' : '+ Col Left'}</span>
         </button>
 
@@ -399,11 +423,12 @@ export const TableControls: React.FC<TableControlsProps> = ({
           type="button"
           onClick={handleInsertColumnRight}
           title={language === 'id' ? 'Sisipkan Kolom di Kanan' : 'Insert Column Right'}
+          aria-label={language === 'id' ? 'Sisipkan Kolom di Kanan' : 'Insert Column Right'}
           className={`flex items-center gap-1 px-2 py-1 rounded-md transition ${
             isLight ? 'hover:bg-slate-100 text-slate-700 hover:text-slate-950' : 'hover:bg-slate-700/70 text-slate-300 hover:text-white'
           }`}
         >
-          <ArrowRight className="w-3 h-3 text-emerald-500" />
+          <ArrowRight className="w-3 h-3 text-emerald-500" aria-hidden="true" />
           <span className="text-[11px] hidden md:inline">{language === 'id' ? '+ Kolom Kanan' : '+ Col Right'}</span>
         </button>
 
@@ -411,15 +436,16 @@ export const TableControls: React.FC<TableControlsProps> = ({
           type="button"
           onClick={handleDeleteColumn}
           title={language === 'id' ? 'Hapus Kolom Ini' : 'Delete Current Column'}
+          aria-label={language === 'id' ? 'Hapus Kolom Ini' : 'Delete Current Column'}
           className={`p-1 rounded-md transition ${
             isLight ? 'hover:bg-rose-50 text-rose-600' : 'hover:bg-rose-950/40 text-rose-400'
           }`}
         >
-          <Trash2 className="w-3.5 h-3.5" />
+          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
 
-      <div className={`h-4 w-px mx-0.5 ${isLight ? 'bg-slate-200' : 'bg-slate-700'}`} />
+      <div aria-hidden="true" className={`h-4 w-px mx-0.5 ${isLight ? 'bg-slate-200' : 'bg-slate-700'}`} />
 
       {/* Sizing & Width Operations */}
       <div className="flex items-center gap-0.5">
@@ -427,18 +453,21 @@ export const TableControls: React.FC<TableControlsProps> = ({
           type="button"
           onClick={handleDistributeColumns}
           title={language === 'id' ? 'Ratakan Lebar Seluruh Kolom' : 'Distribute Columns Evenly'}
+          aria-label={language === 'id' ? 'Ratakan Lebar Seluruh Kolom' : 'Distribute Columns Evenly'}
           className={`flex items-center gap-1 px-2 py-1 rounded-md transition ${
             isLight ? 'hover:bg-slate-100 text-slate-700 hover:text-slate-950' : 'hover:bg-slate-700/70 text-slate-300 hover:text-white'
           }`}
         >
-          <MoveHorizontal className="w-3.5 h-3.5 text-blue-500" />
+          <MoveHorizontal className="w-3.5 h-3.5 text-blue-500" aria-hidden="true" />
           <span className="text-[11px] hidden sm:inline">{language === 'id' ? 'Ratakan' : 'Distribute'}</span>
         </button>
 
         <button
           type="button"
           onClick={handleToggleFullWidth}
+          aria-pressed={isFullWidth}
           title={isFullWidth ? (language === 'id' ? 'Lebar Otomatis' : 'Auto Width') : (language === 'id' ? 'Lebar Penuh 100%' : 'Full Width 100%')}
+          aria-label={isFullWidth ? (language === 'id' ? 'Lebar Otomatis' : 'Auto Width') : (language === 'id' ? 'Lebar Penuh 100%' : 'Full Width 100%')}
           className={`flex items-center gap-1 px-2 py-1 rounded-md transition ${
             isFullWidth
               ? isLight
@@ -449,7 +478,7 @@ export const TableControls: React.FC<TableControlsProps> = ({
               : 'hover:bg-slate-700/70 text-slate-300'
           }`}
         >
-          {isFullWidth ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          {isFullWidth ? <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" /> : <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />}
           <span className="text-[11px] hidden sm:inline">{isFullWidth ? '100%' : 'Auto'}</span>
         </button>
 
@@ -458,24 +487,30 @@ export const TableControls: React.FC<TableControlsProps> = ({
           <button
             type="button"
             onClick={() => setShowDensityMenu(!showDensityMenu)}
+            aria-expanded={showDensityMenu}
+            aria-haspopup="menu"
             title={language === 'id' ? 'Atur Spasi / Tinggi Baris' : 'Adjust Row Spacing'}
+            aria-label={language === 'id' ? 'Atur Spasi / Tinggi Baris' : 'Adjust Row Spacing'}
             className={`flex items-center gap-1 px-2 py-1 rounded-md transition ${
               isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-slate-700/70 text-slate-300'
             }`}
           >
-            <Sliders className="w-3.5 h-3.5 text-amber-500" />
+            <Sliders className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
             <span className="text-[11px] hidden lg:inline">{language === 'id' ? 'Tinggi' : 'Height'}</span>
-            <ChevronDown className="w-2.5 h-2.5 opacity-60" />
+            <ChevronDown className="w-2.5 h-2.5 opacity-60" aria-hidden="true" />
           </button>
 
           {showDensityMenu && (
             <div
+              role="menu"
+              aria-label={language === 'id' ? 'Pilihan tinggi baris' : 'Row height options'}
               className={`absolute top-full left-0 mt-1 py-1 w-32 rounded-lg shadow-xl border text-xs z-40 ${
                 isLight ? 'bg-white border-slate-200 text-slate-800' : 'bg-[#161d2b] border-slate-700 text-slate-200'
               }`}
             >
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => handleSetDensity('compact')}
                 className={`w-full px-3 py-1.5 text-left transition ${
                   isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-700/70'
@@ -485,6 +520,7 @@ export const TableControls: React.FC<TableControlsProps> = ({
               </button>
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => handleSetDensity('normal')}
                 className={`w-full px-3 py-1.5 text-left transition ${
                   isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-700/70'
@@ -494,6 +530,7 @@ export const TableControls: React.FC<TableControlsProps> = ({
               </button>
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => handleSetDensity('spacious')}
                 className={`w-full px-3 py-1.5 text-left transition ${
                   isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-700/70'
@@ -506,20 +543,21 @@ export const TableControls: React.FC<TableControlsProps> = ({
         </div>
       </div>
 
-      <div className={`h-4 w-px mx-0.5 ${isLight ? 'bg-slate-200' : 'bg-slate-700'}`} />
+      <div aria-hidden="true" className={`h-4 w-px mx-0.5 ${isLight ? 'bg-slate-200' : 'bg-slate-700'}`} />
 
       {/* Delete Table */}
       <button
         type="button"
         onClick={handleDeleteTable}
         title={language === 'id' ? 'Hapus Seluruh Tabel' : 'Delete Table'}
+        aria-label={language === 'id' ? 'Hapus Seluruh Tabel' : 'Delete Table'}
         className={`flex items-center gap-1 px-2 py-1 rounded-md transition font-medium ${
           isLight
             ? 'hover:bg-rose-100 text-rose-700'
             : 'hover:bg-rose-950/70 text-rose-400'
         }`}
       >
-        <Trash2 className="w-3.5 h-3.5" />
+        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
         <span className="text-[11px] hidden sm:inline">{language === 'id' ? 'Hapus Tabel' : 'Delete'}</span>
       </button>
     </div>

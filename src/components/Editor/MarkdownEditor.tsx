@@ -4,6 +4,7 @@ import type { Note, AppLanguage } from '../../types';
 import { searchWikiLinkSuggestions } from '../../utils/wikilinks';
 import { parseListLineMarker } from '../../utils/listStyles';
 import { isMarkdownText, isValidUrl, isRichHtml, convertHtmlForMarkdown } from '../../utils/smartPaste';
+import { getT } from '../../utils/i18n';
 
 interface MarkdownEditorProps {
   content: string;
@@ -11,6 +12,7 @@ interface MarkdownEditorProps {
   readOnly?: boolean;
   isRtl?: boolean;
   isLight?: boolean;
+  noteTitle?: string;
   availableNotes?: Note[];
   currentNoteId?: string;
   language?: AppLanguage;
@@ -26,6 +28,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   readOnly = false,
   isRtl = false,
   isLight = false,
+  noteTitle,
   availableNotes = [],
   currentNoteId,
   language = 'id',
@@ -34,6 +37,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   onCursorActivity,
   onEditorScroll,
 }) => {
+  const t = getT(language);
   const localTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const textareaRef = (externalTextareaRef || localTextareaRef) as React.MutableRefObject<HTMLTextAreaElement | null>;
   const gutterRef = useRef<HTMLDivElement>(null);
@@ -468,10 +472,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       {/* Line Numbers */}
       <div
         ref={gutterRef}
+        aria-hidden="true"
         className={`w-12 shrink-0 select-none py-4 pr-3 text-right font-mono text-xs overflow-hidden transition-colors ${
           isLight
-            ? 'bg-slate-50 text-slate-400 border-r border-slate-200'
-            : 'bg-[#121824] text-slate-600 border-r border-slate-800/80'
+            ? 'bg-slate-50 text-slate-500 border-r border-slate-200'
+            : 'bg-[#121824] text-slate-400 border-r border-slate-800/80'
         }`}
       >
         {Array.from({ length: Math.max(linesCount, 1) }).map((_, i) => (
@@ -500,22 +505,29 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
               }`}
             >
               <span className="flex items-center gap-1.5">
-                <Link2 className="w-3 h-3 text-blue-500" />
-                <span>Tautkan Catatan ([[WikiLink]])</span>
+                <Link2 className="w-3 h-3 text-blue-500" aria-hidden="true" />
+                <span>{language === 'id' ? 'Tautkan Catatan ([[WikiLink]])' : 'Link Note ([[WikiLink]])'}</span>
               </span>
               <kbd
                 className={`px-1.5 py-0.5 rounded text-[9px] ${
-                  isLight ? 'bg-slate-200 text-slate-700' : 'bg-slate-800 text-slate-400'
+                  isLight ? 'bg-slate-200 text-slate-700' : 'bg-slate-800 text-slate-300'
                 }`}
               >
                 ↵ / Tab
               </kbd>
             </div>
-            <div ref={suggestionsListRef} className="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-slate-700/20">
+            <div
+              ref={suggestionsListRef}
+              role="listbox"
+              aria-label={language === 'id' ? 'Saran tautan catatan' : 'Note link suggestions'}
+              className="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-slate-700/20"
+            >
               {wikiSuggestions.map((item, idx) => (
                 <button
                   key={item.id}
                   type="button"
+                  role="option"
+                  aria-selected={idx === selectedWikiIndex}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     insertWikiLink(item.title);
@@ -531,14 +543,16 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
                   <div className="flex items-center gap-2 min-w-0">
                     {item.is_todo ? (
                       <CheckSquare
+                        aria-hidden="true"
                         className={`w-3.5 h-3.5 shrink-0 ${idx === selectedWikiIndex ? 'text-white' : 'text-amber-400'}`}
                       />
                     ) : (
                       <FileText
+                        aria-hidden="true"
                         className={`w-3.5 h-3.5 shrink-0 ${idx === selectedWikiIndex ? 'text-white' : 'text-blue-400'}`}
                       />
                     )}
-                    <span className="truncate">{item.title || 'Untitled'}</span>
+                    <span className="truncate">{item.title || t.untitled_note}</span>
                   </div>
                 </button>
               ))}
@@ -546,7 +560,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
               {/* Option to link or create new note */}
               {wikiQuery.trim() && (
                 <button
+                  key="create-wikilink-option"
                   type="button"
+                  role="option"
+                  aria-selected={selectedWikiIndex === wikiSuggestions.length}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     insertWikiLink(wikiQuery.trim());
@@ -555,22 +572,26 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
                     selectedWikiIndex === wikiSuggestions.length
                       ? 'bg-blue-600 text-white'
                       : isLight
-                      ? 'text-blue-600 hover:bg-blue-50'
+                      ? 'text-blue-700 hover:bg-blue-50'
                       : 'text-blue-400 hover:bg-slate-800'
                   }`}
                 >
-                  <Plus className="w-3.5 h-3.5 shrink-0 text-blue-500" />
-                  <span className="truncate">Tautkan: "[[{wikiQuery.trim()}]]"</span>
+                  <Plus className="w-3.5 h-3.5 shrink-0 text-blue-500" aria-hidden="true" />
+                  <span className="truncate">
+                    {language === 'id' ? `Tautkan: "[[${wikiQuery.trim()}]]"` : `Link to: "[[${wikiQuery.trim()}]]"`}
+                  </span>
                 </button>
               )}
 
               {wikiSuggestions.length === 0 && !wikiQuery.trim() && (
                 <div
                   className={`p-3 text-center text-xs ${
-                    isLight ? 'text-slate-500' : 'text-slate-400'
+                    isLight ? 'text-slate-600' : 'text-slate-400'
                   }`}
                 >
-                  Ketik nama catatan untuk mencari atau menautkan
+                  {language === 'id'
+                    ? 'Ketik nama catatan untuk mencari atau menautkan'
+                    : 'Type note title to search or link'}
                 </div>
               )}
             </div>
@@ -579,6 +600,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
         <textarea
           ref={textareaRef as unknown as React.RefObject<HTMLTextAreaElement>}
+          aria-label={`${t.markdown_editor_label} ${noteTitle || t.untitled_note}`}
           dir={isRtl ? 'rtl' : 'auto'}
           value={content}
           onChange={handleTextChange}
@@ -596,11 +618,15 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           onScroll={handleScroll}
           readOnly={readOnly}
           spellCheck={false}
-          placeholder="Tulis catatan Anda dalam format Markdown... (Ketik [[ untuk menautkan catatan lain)"
+          placeholder={
+            language === 'id'
+              ? 'Tulis catatan Anda dalam format Markdown... (Ketik [[ untuk menautkan catatan lain)'
+              : 'Write your note in Markdown format... (Type [[ to link another note)'
+          }
           className={`h-full w-full resize-none bg-transparent p-4 focus:outline-none leading-6 font-mono select-text transition-colors ${
             isLight
-              ? 'text-slate-900 placeholder:text-slate-400'
-              : 'text-slate-100 placeholder:text-slate-600'
+              ? 'text-slate-900 placeholder:text-slate-500'
+              : 'text-slate-100 placeholder:text-slate-400'
           }`}
         />
       </div>

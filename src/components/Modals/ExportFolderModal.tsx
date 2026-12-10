@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import type { Folder, Note, AppLanguage } from '../../types';
 import { isVaultUnlocked } from '../../services/crypto';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface ExportFolderModalProps {
   isOpen: boolean;
@@ -42,6 +44,8 @@ export const ExportFolderModal: React.FC<ExportFolderModalProps> = ({
     (typeof document !== 'undefined' && document.documentElement.classList.contains('light'));
 
   const [loadingFormat, setLoadingFormat] = useState<string | null>(null);
+  const t = getT(language);
+  const modalRef = useFocusTrap<HTMLDivElement>(Boolean(isOpen && folder), onClose);
 
   if (!isOpen || !folder) return null;
 
@@ -126,6 +130,10 @@ export const ExportFolderModal: React.FC<ExportFolderModalProps> = ({
       }`}
     >
       <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="export-folder-modal-title"
         className={`border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh] transition-colors ${
           isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#1e293b] border-slate-700/80 text-slate-100'
         }`}
@@ -138,10 +146,12 @@ export const ExportFolderModal: React.FC<ExportFolderModalProps> = ({
         >
           <div className="flex items-center gap-2.5 font-bold text-sm">
             <div className={`p-1.5 rounded-lg ${isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/10 text-amber-400'}`}>
-              <FolderArchive className="w-4 h-4" />
+              <FolderArchive className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
-              <span className="block leading-tight">{isId ? 'Ekspor Folder (Arsip ZIP)' : 'Export Notebook (ZIP Archive)'}</span>
+              <h2 id="export-folder-modal-title" className="block leading-tight text-sm font-bold">
+                {isId ? 'Ekspor Folder (Arsip ZIP)' : 'Export Notebook (ZIP Archive)'}
+              </h2>
               <span className={`text-[11px] font-medium truncate max-w-[280px] block ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                 {folder.title} &bull; {notes.length} {isId ? 'catatan' : 'notes'}
               </span>
@@ -150,11 +160,12 @@ export const ExportFolderModal: React.FC<ExportFolderModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            aria-label={t.close}
             className={`p-1.5 rounded-lg transition ${
               isLight ? 'hover:bg-slate-200 text-slate-600 hover:text-slate-900' : 'hover:bg-slate-700 text-slate-400 hover:text-white'
             }`}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -224,9 +235,9 @@ export const ExportFolderModal: React.FC<ExportFolderModalProps> = ({
                 >
                   <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-black/5 dark:border-white/5 ${opt.iconColor}`}>
                     {isLoading ? (
-                      <Loader2 className="w-5 h-5 animate-spin" />
+                      <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
                     ) : (
-                      <Icon className="w-5 h-5" />
+                      <Icon className="w-5 h-5" aria-hidden="true" />
                     )}
                   </div>
 

@@ -4,6 +4,7 @@ import { markdownToHtml, htmlToMarkdown, wrapTablesWithScrollContainer, sanitize
 import { searchWikiLinkSuggestions } from '../../utils/wikilinks';
 import { isMarkdownText, isValidUrl, convertMarkdownForWysiwyg } from '../../utils/smartPaste';
 import { TableControls } from './TableControls';
+import { getT } from '../../utils/i18n';
 import type { Note, AppLanguage } from '../../types';
 
 export interface ActiveBlockInfo {
@@ -15,6 +16,7 @@ export interface ActiveBlockInfo {
 
 interface WYSIWYGEditorProps {
   noteId: string;
+  noteTitle?: string;
   content: string; // Markdown
   htmlContent?: string;
   onChange: (markdown: string, html: string) => void;
@@ -32,6 +34,7 @@ interface WYSIWYGEditorProps {
 
 export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
   noteId,
+  noteTitle,
   content,
   htmlContent,
   onChange,
@@ -46,8 +49,33 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
   onActiveBlockChange,
   targetedBlockIndex,
 }) => {
+  const t = getT(language);
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
+
+  const syncTodoCheckboxLabels = () => {
+    const root = editorRef.current;
+    if (!root) return;
+    const prefix = getT(language).toggle_todo_prefix;
+    const checkboxes = root.querySelectorAll<HTMLInputElement>(
+      '.qalam-todo-item input[type="checkbox"], input.qalam-todo-checkbox'
+    );
+    checkboxes.forEach((cb) => {
+      const container = cb.closest('.qalam-todo-item') || cb.closest('li');
+      let taskText = '';
+      if (container) {
+        const span = container.querySelector('span');
+        if (span) {
+          taskText = (span.textContent || '').replace(/[\u00A0\u200B]/g, ' ').trim();
+        } else {
+          const clone = container.cloneNode(true) as HTMLElement;
+          clone.querySelectorAll('input[type="checkbox"]').forEach((el) => el.remove());
+          taskText = (clone.textContent || '').replace(/[\u00A0\u200B]/g, ' ').trim();
+        }
+      }
+      cb.setAttribute('aria-label', taskText ? `${prefix} ${taskText}` : prefix);
+    });
+  };
   const currentNoteIdRef = useRef<string | null>(null);
   const prevIsLightRef = useRef<boolean>(isLight);
   const lastPropContentRef = useRef<string>(content);
@@ -134,15 +162,17 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
         html ||
         markdownToHtml(content, { theme: isLight ? 'light' : 'dark', direction: isRtl ? 'rtl' : 'ltr' });
       editorRef.current.innerHTML = sanitizeHtml(initialHtml);
+      syncTodoCheckboxLabels();
 
       if (isDifferentNote && editorContainerRef.current) {
         editorContainerRef.current.scrollTop = 0;
       }
     }
-  }, [noteId, content, htmlContent, isRtl, isLight]);
+  }, [noteId, content, htmlContent, isRtl, isLight, language]);
 
   const handleInput = () => {
     if (!editorRef.current) return;
+    syncTodoCheckboxLabels();
     isUpdatingFromProps.current = true;
     const currentHtml = editorRef.current.innerHTML;
     const convertedMarkdown = htmlToMarkdown(currentHtml, isRtl ? 'rtl' : 'ltr');
@@ -444,6 +474,7 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
       : 'qalam-wikilink inline-flex items-center gap-1 font-semibold text-blue-400 hover:text-blue-300 underline decoration-blue-500/60 hover:decoration-blue-300 decoration-1 underline-offset-2 transition cursor-pointer select-none';
     const spanIcon = document.createElement('span');
     spanIcon.className = 'text-[11px] opacity-75';
+    spanIcon.setAttribute('aria-hidden', 'true');
     spanIcon.textContent = '🔗';
     const spanTitle = document.createElement('span');
     spanTitle.textContent = targetTitle;
@@ -933,14 +964,19 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
             }`}
           >
             <span className="flex items-center gap-1.5">
-              <Link2 className="w-3.5 h-3.5 text-blue-500" />
+              <Link2 className="w-3.5 h-3.5 text-blue-500" aria-hidden="true" />
               <span>{language === 'id' ? 'Tautkan Catatan (WikiLink)' : 'Link Note (WikiLink)'}</span>
             </span>
-            <kbd className={`px-1.5 py-0.5 rounded text-[9px] ${isLight ? 'bg-slate-200 text-slate-700' : 'bg-slate-800 text-slate-400'}`}>
+            <kbd className={`px-1.5 py-0.5 rounded text-[9px] ${isLight ? 'bg-slate-200 text-slate-700' : 'bg-slate-800 text-slate-300'}`}>
               ↵ / Tab
             </kbd>
           </div>
-          <div ref={suggestionsListRef} className="max-h-60 overflow-y-auto custom-scrollbar divide-y divide-slate-700/30">
+          <div
+            ref={suggestionsListRef}
+            role="listbox"
+            aria-label={language === 'id' ? 'Saran tautan catatan' : 'Note link suggestions'}
+            className="max-h-60 overflow-y-auto custom-scrollbar divide-y divide-slate-700/30"
+          >
             {wikiSuggestions.map((item, idx) => {
               const isSelected = idx === selectedWikiIndex;
               const isCurrent = item.id === (currentNoteId || noteId);
@@ -948,6 +984,8 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
                 <button
                   key={item.id}
                   type="button"
+                  role="option"
+                  aria-selected={isSelected}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     insertWikiLink(item.title);
@@ -962,9 +1000,9 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     {item.is_todo ? (
-                      <CheckSquare className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-white' : 'text-amber-400'}`} />
+                      <CheckSquare aria-hidden="true" className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-white' : 'text-amber-400'}`} />
                     ) : (
-                      <FileText className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-white' : 'text-blue-400'}`} />
+                      <FileText aria-hidden="true" className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-white' : 'text-blue-400'}`} />
                     )}
                     <span className="truncate">{item.title}</span>
                   </div>
@@ -981,6 +1019,8 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
             {wikiQuery.trim() && (
               <button
                 type="button"
+                role="option"
+                aria-selected={selectedWikiIndex === wikiSuggestions.length}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   insertWikiLink(wikiQuery.trim());
@@ -989,11 +1029,11 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
                   selectedWikiIndex === wikiSuggestions.length
                     ? 'bg-blue-600 text-white'
                     : isLight
-                    ? 'text-blue-600 hover:bg-blue-50'
+                    ? 'text-blue-700 hover:bg-blue-50'
                     : 'text-blue-400 hover:bg-slate-800'
                 }`}
               >
-                <Plus className="w-3.5 h-3.5 shrink-0 text-blue-500" />
+                <Plus className="w-3.5 h-3.5 shrink-0 text-blue-500" aria-hidden="true" />
                 <span className="truncate">
                   {language === 'id' ? `Tautkan: "[[${wikiQuery.trim()}]]"` : `Link to: "[[${wikiQuery.trim()}]]"`}
                 </span>
@@ -1001,7 +1041,7 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
             )}
 
             {wikiSuggestions.length === 0 && !wikiQuery.trim() && (
-              <div className={`p-3 text-center text-xs ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              <div className={`p-3 text-center text-xs ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                 {language === 'id' ? 'Ketik nama catatan untuk mencari atau menautkan' : 'Type note title to search or link'}
               </div>
             )}
@@ -1011,6 +1051,11 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
 
       <div
         ref={editorRef}
+        role="textbox"
+        tabIndex={0}
+        aria-multiline="true"
+        aria-readonly={readOnly || undefined}
+        aria-label={`${t.wysiwyg_editor_label} ${noteTitle || t.untitled_note}`}
         dir={isRtl ? 'rtl' : 'auto'}
         contentEditable={!readOnly}
         suppressContentEditableWarning
@@ -1028,8 +1073,10 @@ export const WYSIWYGEditor: React.FC<WYSIWYGEditorProps> = ({
         onMouseDown={handleMouseDown}
         onMouseLeave={handleMouseLeave}
         data-placeholder={placeholderText}
-        className={`min-h-full w-full outline-none text-[15px] leading-relaxed select-text font-sans empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400 empty:before:pointer-events-none prose max-w-none ${
-          isLight ? 'text-slate-900' : 'prose-invert text-slate-100'
+        className={`min-h-full w-full outline-none text-[15px] leading-relaxed select-text font-sans empty:before:content-[attr(data-placeholder)] empty:before:pointer-events-none prose max-w-none ${
+          isLight
+            ? 'text-slate-900 empty:before:text-slate-500'
+            : 'prose-invert text-slate-100 empty:before:text-slate-400'
         }`}
       />
     </div>

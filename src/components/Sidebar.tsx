@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Folder as FolderIcon,
   ChevronRight,
@@ -233,15 +233,67 @@ const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
     }
   };
 
+  const handleFolderKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    const tree = e.currentTarget.closest('[role="tree"]');
+    const items = tree ? (Array.from(tree.querySelectorAll('[role="treeitem"]')) as HTMLElement[]) : [];
+    const idx = items.indexOf(e.currentTarget);
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (idx !== -1 && idx + 1 < items.length) items[idx + 1].focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (idx > 0) items[idx - 1].focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      if (items[0]) items[0].focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      if (items.length > 0) items[items.length - 1].focus();
+    } else if (e.key === 'ArrowRight') {
+      if (hasChildren) {
+        e.preventDefault();
+        if (isCollapsed) {
+          expandFolder(folder.id);
+        } else if (idx !== -1 && idx + 1 < items.length) {
+          items[idx + 1].focus();
+        }
+      }
+    } else if (e.key === 'ArrowLeft') {
+      if (hasChildren && !isCollapsed) {
+        e.preventDefault();
+        toggleFolderCollapse(folder.id, e as unknown as React.MouseEvent);
+      } else {
+        const parentGroup = e.currentTarget.parentElement?.closest('[role="group"]')?.previousElementSibling as HTMLElement | null;
+        if (parentGroup && parentGroup.getAttribute('role') === 'treeitem') {
+          e.preventDefault();
+          parentGroup.focus();
+        }
+      }
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onSelectFolder(folder.id);
+      if (isCollapsed) expandFolder(folder.id);
+    }
+  };
+
   return (
-    <div className="relative">
+    <div className="relative" role="none">
       <div
+        role="treeitem"
+        tabIndex={0}
+        aria-level={level + 1}
+        aria-expanded={hasChildren ? !isCollapsed : undefined}
+        aria-selected={isSelected}
+        aria-label={`${folder.title} (${count})`}
         draggable={true}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
+        onKeyDown={handleFolderKeyDown}
         onClick={() => {
           onSelectFolder(folder.id);
           if (isCollapsed) {
@@ -277,7 +329,10 @@ const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
           {/* Chevron expand/collapse toggle */}
           {hasChildren ? (
             <button
+              type="button"
               onClick={(e) => toggleFolderCollapse(folder.id, e)}
+              aria-expanded={!isCollapsed}
+              aria-label={`${isCollapsed ? t.expand_folder : t.collapse_folder}: ${folder.title}`}
               className="p-0.5 text-slate-400 hover:text-slate-100 rounded transition shrink-0"
               title={
                 isCollapsed
@@ -290,17 +345,18 @@ const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
               }
             >
               {isCollapsed ? (
-                <ChevronRight className="w-3 h-3" />
+                <ChevronRight className="w-3 h-3" aria-hidden="true" />
               ) : (
-                <ChevronDown className="w-3 h-3" />
+                <ChevronDown className="w-3 h-3" aria-hidden="true" />
               )}
             </button>
           ) : (
-            <span className="w-3 h-3 shrink-0" />
+            <span className="w-3 h-3 shrink-0" aria-hidden="true" />
           )}
 
           {/* Folder Icon */}
           <FolderIcon
+            aria-hidden="true"
             className={`w-3.5 h-3.5 shrink-0 transition ${
               isDragOver ? 'text-blue-300 scale-110' : level > 0 ? 'text-blue-400/80' : 'text-blue-400'
             }`}
@@ -313,8 +369,11 @@ const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
           {folder.published_info?.is_published && (
             <span
               title={language === 'id' ? 'Dipublikasikan sebagai Wiki Interaktif' : 'Published as Interactive Wiki'}
-              className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-xs shrink-0 animate-pulse"
-            />
+              aria-label={language === 'id' ? 'Dipublikasikan sebagai Wiki Interaktif' : 'Published as Interactive Wiki'}
+              className="inline-flex items-center shrink-0"
+            >
+              <Globe className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
+            </span>
           )}
 
           {/* Drop helper tag */}
@@ -328,88 +387,113 @@ const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
         <div className="flex items-center gap-1 shrink-0">
           {/* Quick Create Sub-Folder "+" Button */}
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               onCreateFolder(folder.id);
             }}
             title={t.new_sub_notebook}
-            className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-400 hover:text-white hover:bg-slate-700/60 rounded transition"
+            aria-label={`${t.new_sub_notebook}: ${folder.title}`}
+            className="opacity-0 group-hover:opacity-100 focus:opacity-100 group-focus-within:opacity-100 p-0.5 text-slate-400 hover:text-white hover:bg-slate-700/60 rounded transition"
           >
-            <Plus className="w-3 h-3" />
+            <Plus className="w-3 h-3" aria-hidden="true" />
           </button>
 
           {/* Context Menu Button */}
           <div className="relative">
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 setActiveFolderMenuId(activeFolderMenuId === folder.id ? null : folder.id);
               }}
-              title={language === 'id' ? 'Opsi Folder' : 'Folder options'}
-              className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-400 hover:text-white rounded hover:bg-slate-700/60 transition"
+              title={t.folder_actions}
+              aria-label={`${t.folder_actions}: ${folder.title}`}
+              aria-haspopup="menu"
+              aria-expanded={activeFolderMenuId === folder.id}
+              className="opacity-0 group-hover:opacity-100 focus:opacity-100 group-focus-within:opacity-100 p-0.5 text-slate-400 hover:text-white rounded hover:bg-slate-700/60 transition"
             >
-              <MoreHorizontal className="w-3 h-3" />
+              <MoreHorizontal className="w-3 h-3" aria-hidden="true" />
             </button>
 
             {/* Folder Context Dropdown Menu */}
             {activeFolderMenuId === folder.id && (
               <div
+                role="menu"
+                aria-label={`${t.folder_actions}: ${folder.title}`}
+                tabIndex={-1}
                 onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setActiveFolderMenuId(null);
+                  }
+                }}
                 className="absolute right-0 top-6 z-50 w-48 rounded bg-[#202b3e] border border-slate-700 py-1 shadow-2xl text-xs text-slate-200"
               >
                 <button
+                  type="button"
+                  role="menuitem"
                   onClick={() => {
                     onCreateFolder(folder.id);
                     setActiveFolderMenuId(null);
                   }}
                   className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2"
                 >
-                  <FolderPlus className="w-3 h-3 text-blue-400" />
+                  <FolderPlus className="w-3 h-3 text-blue-400" aria-hidden="true" />
                   <span>{t.new_sub_notebook}</span>
                 </button>
                 <button
+                  type="button"
+                  role="menuitem"
                   onClick={() => {
                     onRenameFolder(folder);
                     setActiveFolderMenuId(null);
                   }}
                   className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2"
                 >
-                  <Edit2 className="w-3 h-3 text-slate-300" />
+                  <Edit2 className="w-3 h-3 text-slate-300" aria-hidden="true" />
                   <span>{t.rename}</span>
                 </button>
                 {folder.parent_id && (
                   <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => {
                       onMoveFolder(folder.id, '');
                       setActiveFolderMenuId(null);
                     }}
                     className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 text-blue-300"
                   >
-                    <ArrowUp className="w-3 h-3 text-blue-400" />
+                    <ArrowUp className="w-3 h-3 text-blue-400" aria-hidden="true" />
                     <span>{t.move_to_root}</span>
                   </button>
                 )}
                 {onOpenExportFolderModal && (
                   <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => {
                       onOpenExportFolderModal(folder);
                       setActiveFolderMenuId(null);
                     }}
                     className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 text-amber-300"
                   >
-                    <FolderArchive className="w-3 h-3 text-amber-400" />
+                    <FolderArchive className="w-3 h-3 text-amber-400" aria-hidden="true" />
                     <span>{language === 'id' ? 'Ekspor Folder (ZIP)...' : 'Export Notebook (ZIP)...'}</span>
                   </button>
                 )}
                 {onOpenPublishWiki && (
                   <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => {
                       onOpenPublishWiki(folder);
                       setActiveFolderMenuId(null);
                     }}
                     className="w-full px-3 py-1.5 text-left hover:bg-emerald-600 hover:text-white flex items-center gap-2 text-emerald-300"
                   >
-                    <Globe className="w-3 h-3 text-emerald-400 shrink-0" />
+                    <Globe className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
                     <span className="truncate text-left">
                       {language === 'id'
                         ? folder.published_info?.is_published
@@ -421,15 +505,17 @@ const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
                     </span>
                   </button>
                 )}
-                <div className="border-t border-slate-700 my-1" />
+                <div className="border-t border-slate-700 my-1" role="separator" />
                 <button
+                  type="button"
+                  role="menuitem"
                   onClick={() => {
                     onDeleteFolder(folder.id);
                     setActiveFolderMenuId(null);
                   }}
                   className="w-full px-3 py-1.5 text-left text-red-400 hover:bg-red-600 hover:text-white flex items-center gap-2"
                 >
-                  <Trash className="w-3 h-3" />
+                  <Trash className="w-3 h-3" aria-hidden="true" />
                   <span>{t.delete}</span>
                 </button>
               </div>
@@ -437,13 +523,13 @@ const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
           </div>
 
           {/* Note count */}
-          <span className="text-[10px] text-slate-500 font-mono">{count}</span>
+          <span className="text-[10px] text-slate-400 font-mono" aria-hidden="true">{count}</span>
         </div>
       </div>
 
       {/* Recursive rendering of nested items: Sub-notebooks and notes inside this folder */}
       {!isCollapsed && hasChildren && (
-        <div className="space-y-0.5 mt-0.5 border-l border-slate-800/80 ml-2.5 pl-0.5">
+        <div role="group" className="space-y-0.5 mt-0.5 border-l border-slate-800/80 ml-2.5 pl-0.5">
           {/* 1. Sub-notebooks */}
           {childFolders.map((child) => (
             <FolderTreeItem
@@ -488,9 +574,15 @@ const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
             const isNoteSelected = selectedNoteId === note.id && !selectedSpecialView;
             const isNoteDragged = draggedNoteId === note.id;
 
+            const noteLabel = note.title || t.untitled_note;
             return (
               <div
                 key={note.id}
+                role="treeitem"
+                tabIndex={0}
+                aria-level={level + 2}
+                aria-selected={isNoteSelected}
+                aria-label={noteLabel}
                 draggable={true}
                 onDragStart={(e) => {
                   e.stopPropagation();
@@ -524,6 +616,29 @@ const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
                     }
                   } catch (err) {
                     console.error('Drop error on note in tree:', err);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  const tree = e.currentTarget.closest('[role="tree"]');
+                  const items = tree ? (Array.from(tree.querySelectorAll('[role="treeitem"]')) as HTMLElement[]) : [];
+                  const idx = items.indexOf(e.currentTarget);
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (idx !== -1 && idx + 1 < items.length) items[idx + 1].focus();
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (idx > 0) items[idx - 1].focus();
+                  } else if (e.key === 'ArrowLeft') {
+                    const parentItem = e.currentTarget.parentElement?.previousElementSibling as HTMLElement | null;
+                    if (parentItem && parentItem.getAttribute('role') === 'treeitem') {
+                      e.preventDefault();
+                      parentItem.focus();
+                    }
+                  } else if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectFolder(folder.id);
+                    if (onSelectNote) onSelectNote(note.id);
                   }
                 }}
                 onClick={(e) => {
@@ -562,24 +677,24 @@ const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
                   {note.is_todo ? (
                     note.todo_completed ? (
-                      <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                      <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
                     ) : (
-                      <Circle className="w-3 h-3 text-slate-500 shrink-0" />
+                      <Circle className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
                     )
                   ) : (
-                    <FileText className="w-3 h-3 text-slate-400 shrink-0 group-hover:text-blue-400 transition" />
+                    <FileText className="w-3 h-3 text-slate-400 shrink-0 group-hover:text-blue-400 transition" aria-hidden="true" />
                   )}
 
-                  {note.is_pinned && <Pin className="w-2.5 h-2.5 text-blue-400 shrink-0 fill-blue-400" />}
-                  {note.is_favorite && <Star className="w-2.5 h-2.5 text-amber-400 shrink-0 fill-amber-400" />}
+                  {note.is_pinned && <Pin className="w-2.5 h-2.5 text-blue-400 shrink-0 fill-blue-400" aria-hidden="true" />}
+                  {note.is_favorite && <Star className="w-2.5 h-2.5 text-amber-400 shrink-0 fill-amber-400" aria-hidden="true" />}
 
-                  <span className={`truncate ${note.todo_completed ? 'line-through text-slate-500' : ''}`}>
-                    {note.title || (language === 'id' ? 'Catatan tanpa judul' : 'Untitled note')}
+                  <span className={`truncate ${note.todo_completed ? 'line-through text-slate-400' : ''}`}>
+                    {noteLabel}
                   </span>
                 </div>
 
                 {/* Note Action Buttons: Kebab menu for context menu & Trash */}
-                <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition">
+                <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition">
                   {onContextMenuNote && (
                     <button
                       type="button"
@@ -600,10 +715,11 @@ const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
                           note
                         );
                       }}
-                      title={language === 'id' ? 'Opsi Catatan' : 'Note options'}
+                      title={t.note_actions}
+                      aria-label={`${t.note_actions}: ${noteLabel}`}
                       className="p-0.5 text-slate-400 hover:text-white rounded hover:bg-slate-700/60 transition"
                     >
-                      <MoreVertical className="w-3 h-3" />
+                      <MoreVertical className="w-3 h-3" aria-hidden="true" />
                     </button>
                   )}
                   {onDeleteNote && (
@@ -613,10 +729,11 @@ const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
                         e.stopPropagation();
                         onDeleteNote(note.id);
                       }}
-                      title={language === 'id' ? 'Pindahkan ke Sampah' : 'Move to Trash'}
-                      className="p-0.5 text-slate-500 hover:text-red-400 rounded hover:bg-slate-700/60 transition"
+                      title={t.move_to_trash}
+                      aria-label={`${t.move_to_trash}: ${noteLabel}`}
+                      className="p-0.5 text-slate-400 hover:text-red-400 rounded hover:bg-slate-700/60 transition"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="w-3 h-3" aria-hidden="true" />
                     </button>
                   )}
                 </div>
@@ -783,15 +900,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return `${hours}h ${language === 'id' ? 'lalu' : 'ago'}`;
   };
 
+  useEffect(() => {
+    if (!activeFolderMenuId) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveFolderMenuId(null);
+    };
+    const handleDocClick = () => setActiveFolderMenuId(null);
+    window.addEventListener('keydown', handleEsc);
+    window.addEventListener('click', handleDocClick);
+    return () => {
+      window.removeEventListener('keydown', handleEsc);
+      window.removeEventListener('click', handleDocClick);
+    };
+  }, [activeFolderMenuId]);
+
   return (
-    <div
-      onClick={() => setActiveFolderMenuId(null)}
+    <aside
+      aria-label={t.nav_sidebar}
       className="flex flex-col h-full w-full bg-[#18202e] text-slate-300 border-r border-slate-800 select-none text-xs"
     >
       {/* App Branding Header (Desktop & Tablet only - on Mobile, MobileTopBar handles brand header) */}
       <div className="hidden md:flex p-3 border-b border-slate-800/80 items-center justify-between bg-[#151c28]">
         <div className="flex items-center gap-2.5">
-          <QalamIcon className="w-6 h-6 shadow-sm" />
+          <QalamIcon className="w-6 h-6 shadow-sm" aria-hidden="true" />
           <div className="flex items-baseline gap-1">
             <span className="font-bold text-slate-100 tracking-tight text-[14px]">Qalam</span>
             <span className="text-[12px] font-semibold text-blue-400">Note</span>
@@ -801,31 +932,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* E2EE Vault Status Indicator */}
           {isE2EEEnabled && (
             <button
+              type="button"
               onClick={onToggleVaultLock}
               title={isVaultUnlocked ? t.e2ee_unlocked : t.e2ee_locked}
+              aria-label={isVaultUnlocked ? t.vault_unlocked_btn_aria : t.vault_locked_btn_aria}
+              aria-pressed={isVaultUnlocked}
               className={`p-1 rounded transition ${
                 isVaultUnlocked ? 'text-emerald-400 hover:bg-emerald-950/30' : 'text-amber-400 hover:bg-amber-950/30'
               }`}
             >
-              {isVaultUnlocked ? <ShieldCheck className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+              {isVaultUnlocked ? <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" /> : <Lock className="w-3.5 h-3.5" aria-hidden="true" />}
             </button>
           )}
           <button
+            type="button"
             onClick={onOpenSettings}
             title={t.options}
+            aria-label={t.options}
             className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-700/50 transition"
           >
-            <Settings className="w-3.5 h-3.5" />
+            <Settings className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
 
       {/* Navigation Scrollable Body */}
-      <div className="flex-1 overflow-y-auto px-2 py-3 space-y-4 custom-scrollbar">
+      <nav aria-label={t.nav_sidebar} className="flex-1 overflow-y-auto px-2 py-3 space-y-4 custom-scrollbar">
         {/* Quick Views: All Notes, Starred */}
         <div className="space-y-0.5">
           <button
+            type="button"
             onClick={() => onSelectSpecialView('all')}
+            aria-current={selectedSpecialView === 'all' ? 'page' : undefined}
             className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded transition ${
               selectedSpecialView === 'all'
                 ? 'bg-blue-600/30 text-white font-medium border-l-2 border-blue-500'
@@ -833,7 +971,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }`}
           >
             <div className="flex items-center gap-2">
-              <FileText className="w-3.5 h-3.5 text-blue-400" />
+              <FileText className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
               <span>{t.all_notes}</span>
             </div>
             <span className="text-xs text-slate-400 font-mono">
@@ -842,7 +980,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={() => onSelectSpecialView('starred')}
+            aria-current={selectedSpecialView === 'starred' ? 'page' : undefined}
             className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded transition ${
               selectedSpecialView === 'starred'
                 ? 'bg-blue-600/30 text-white font-medium border-l-2 border-blue-500'
@@ -850,7 +990,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }`}
           >
             <div className="flex items-center gap-2">
-              <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+              <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" aria-hidden="true" />
               <span>{t.starred}</span>
             </div>
             <span className="text-xs text-slate-400 font-mono">
@@ -866,17 +1006,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 title={language === 'id' ? 'Buka atau Buat Catatan Hari Ini (Alt+D)' : "Open or Create Today's Note (Alt+D)"}
                 className="flex items-center gap-2 flex-1 text-left min-w-0"
               >
-                <Calendar className="w-3.5 h-3.5 text-blue-400 group-hover:scale-110 transition-transform shrink-0" />
+                <Calendar className="w-3.5 h-3.5 text-blue-400 group-hover:scale-110 transition-transform shrink-0" aria-hidden="true" />
                 <span className="font-medium text-xs truncate">{language === 'id' ? 'Jurnal Harian' : 'Daily Notes'}</span>
               </button>
               {onOpenDailyCalendar && (
                 <button
                   type="button"
                   onClick={onOpenDailyCalendar}
-                  title={language === 'id' ? 'Buka Mini Kalender & Riwayat Harian' : 'Open Mini Calendar & History'}
+                  title={t.open_calendar_view}
+                  aria-label={t.open_calendar_view}
                   className="p-1 rounded hover:bg-slate-700/80 text-slate-400 hover:text-white transition shrink-0"
                 >
-                  <CalendarDays className="w-3.5 h-3.5 text-slate-400 hover:text-blue-400" />
+                  <CalendarDays className="w-3.5 h-3.5 text-slate-400 hover:text-blue-400" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -884,15 +1025,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {onOpenGraphView && (
             <button
+              type="button"
               onClick={onOpenGraphView}
               title={language === 'id' ? 'Buka Grafik Pengetahuan (Ctrl+G)' : 'Open Knowledge Graph (Ctrl+G)'}
               className="w-full flex items-center justify-between px-2.5 py-1.5 rounded transition text-emerald-400 hover:bg-slate-800/60 group"
             >
               <div className="flex items-center gap-2">
-                <Share2 className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110 transition-transform" />
+                <Share2 className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110 transition-transform" aria-hidden="true" />
                 <span className="font-medium">{language === 'id' ? 'Grafik Pengetahuan' : 'Knowledge Graph'}</span>
               </div>
-              <span className="hidden md:inline-block text-[10px] font-mono text-emerald-500">
+              <span className="hidden md:inline-block text-[10px] font-mono text-emerald-400" aria-hidden="true">
                 Ctrl+G
               </span>
             </button>
@@ -900,12 +1042,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {onOpenKanban && (
             <button
+              type="button"
               onClick={onOpenKanban}
               title={language === 'id' ? 'Buka Papan Kanban (Ctrl+Shift+K)' : 'Open Kanban Board (Ctrl+Shift+K)'}
               className="w-full flex items-center justify-between px-2.5 py-1.5 rounded transition text-indigo-400 hover:bg-slate-800/60 group"
             >
               <div className="flex items-center gap-2">
-                <Kanban className="w-3.5 h-3.5 text-indigo-400 group-hover:scale-110 transition-transform" />
+                <Kanban className="w-3.5 h-3.5 text-indigo-400 group-hover:scale-110 transition-transform" aria-hidden="true" />
                 <span className="font-medium">{language === 'id' ? 'Papan Kanban' : 'Kanban Board'}</span>
               </div>
             </button>
@@ -916,15 +1059,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div>
           <div className="flex items-center justify-between px-2 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
             <div className="flex items-center gap-1.5">
-              <FolderTree className="w-3 h-3 text-slate-400" />
-              <span>{t.notebooks}</span>
+              <FolderTree className="w-3 h-3 text-slate-400" aria-hidden="true" />
+              <span id="sidebar-notebooks-heading">{t.notebooks}</span>
             </div>
             <button
+              type="button"
               onClick={() => onCreateFolder()}
               title={t.new_notebook}
+              aria-label={t.new_notebook}
               className="p-0.5 hover:text-white hover:bg-slate-700/60 rounded transition"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
 
@@ -957,9 +1102,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
 
           {/* Notebook Tree */}
-          <div className="space-y-0.5 mt-1">
+          <div role="tree" aria-labelledby="sidebar-notebooks-heading" className="space-y-0.5 mt-1">
             {rootFolders.length === 0 ? (
-              <div className="px-2 py-1 text-[11px] text-slate-500 italic">
+              <div className="px-2 py-1 text-[11px] text-slate-400 italic">
                 {language === 'id' ? 'Belum ada buku catatan' : 'No notebooks'}
               </div>
             ) : (
@@ -1007,19 +1152,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Tags Section */}
         <div>
           <div className="flex items-center justify-between px-2 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-            <span>{t.tags}</span>
+            <span id="sidebar-tags-heading">{t.tags}</span>
             <button
+              type="button"
               onClick={onCreateTag}
-              title={language === 'id' ? 'Buat Tag Baru' : 'New Tag'}
+              title={t.add_tag}
+              aria-label={t.add_tag}
               className="p-0.5 hover:text-white hover:bg-slate-700/60 rounded transition"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="space-y-0.5 mt-1">
+          <div role="tree" aria-labelledby="sidebar-tags-heading" className="space-y-0.5 mt-1">
             {tagTree.length === 0 ? (
-              <div className="px-2 py-1 text-[11px] text-slate-500 italic">{t.no_tags}</div>
+              <div className="px-2 py-1 text-[11px] text-slate-400 italic">{t.no_tags}</div>
             ) : (
               (() => {
                 const renderNode = (node: TagTreeNode): React.ReactNode => {
@@ -1030,9 +1177,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   const isCollapsed = collapsedTags.has(node.fullPath);
                   const count = node.cumulativeCount;
 
+                  const handleTagKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+                    if (e.target !== e.currentTarget) return;
+                    const tree = e.currentTarget.closest('[role="tree"]');
+                    const items = tree ? (Array.from(tree.querySelectorAll('[role="treeitem"]')) as HTMLElement[]) : [];
+                    const idx = items.indexOf(e.currentTarget);
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      if (idx !== -1 && idx + 1 < items.length) items[idx + 1].focus();
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      if (idx > 0) items[idx - 1].focus();
+                    } else if (e.key === 'ArrowRight' && hasChildren && isCollapsed) {
+                      e.preventDefault();
+                      toggleCollapseTag(node.fullPath, e as unknown as React.MouseEvent);
+                    } else if (e.key === 'ArrowLeft' && hasChildren && !isCollapsed) {
+                      e.preventDefault();
+                      toggleCollapseTag(node.fullPath, e as unknown as React.MouseEvent);
+                    } else if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectTag(node.fullPath);
+                    }
+                  };
+
                   return (
-                    <div key={node.fullPath} className="space-y-0.5">
+                    <div key={node.fullPath} role="none" className="space-y-0.5">
                       <div
+                        role="treeitem"
+                        tabIndex={0}
+                        aria-level={node.depth + 1}
+                        aria-expanded={hasChildren ? !isCollapsed : undefined}
+                        aria-selected={isSelected}
+                        aria-label={`#${node.name} (${count})`}
+                        onKeyDown={handleTagKeyDown}
                         onClick={() => onSelectTag(node.fullPath)}
                         style={{ paddingLeft: `${4 + node.depth * 12}px` }}
                         className={`group w-full flex items-center justify-between pr-2 py-1 rounded transition cursor-pointer select-none ${
@@ -1048,17 +1225,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           {hasChildren ? (
                             <button
                               type="button"
+                              aria-expanded={!isCollapsed}
+                              aria-label={`${isCollapsed ? t.expand_folder : t.collapse_folder}: ${node.name}`}
                               onClick={(e) => toggleCollapseTag(node.fullPath, e)}
                               className="p-0.5 hover:text-white rounded hover:bg-slate-700/60 transition text-slate-400 shrink-0"
                             >
                               {isCollapsed ? (
-                                <ChevronRight className="w-3 h-3" />
+                                <ChevronRight className="w-3 h-3" aria-hidden="true" />
                               ) : (
-                                <ChevronDown className="w-3 h-3" />
+                                <ChevronDown className="w-3 h-3" aria-hidden="true" />
                               )}
                             </button>
                           ) : (
-                            <TagIcon className="w-3 h-3 text-slate-400 shrink-0 ml-1" />
+                            <TagIcon className="w-3 h-3 text-slate-400 shrink-0 ml-1" aria-hidden="true" />
                           )}
                           <span className="truncate text-xs">{node.name}</span>
                         </div>
@@ -1070,21 +1249,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 e.stopPropagation();
                                 onDeleteTag(node.tagId || `tag_${node.fullPath}`, node.fullPath);
                               }}
-                              title={language === 'id' ? 'Hapus Tag' : 'Delete Tag'}
-                              className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-400 hover:text-red-400 rounded hover:bg-slate-700/60 transition"
+                              title={t.delete_tag_title}
+                              aria-label={`${t.delete_tag_title}: ${node.fullPath}`}
+                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 group-focus-within:opacity-100 p-0.5 text-slate-400 hover:text-red-400 rounded hover:bg-slate-700/60 transition"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
                             </button>
                           )}
 
-                          <span className="text-[10px] text-slate-500 font-mono px-1 py-0.2 rounded bg-slate-800/50">
+                          <span className="text-[10px] text-slate-400 font-mono px-1 py-0.2 rounded bg-slate-800/50" aria-hidden="true">
                             {count}
                           </span>
                         </div>
                       </div>
 
                       {hasChildren && !isCollapsed && (
-                        <div className="space-y-0.5">
+                        <div role="group" className="space-y-0.5">
                           {node.children.map((child) => renderNode(child))}
                         </div>
                       )}
@@ -1102,24 +1282,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="pt-2 border-t border-slate-800/80">
           <div className="flex items-center justify-between gap-1 w-full min-w-0">
             <button
+              type="button"
               onClick={() => onSelectSpecialView('trash')}
-              title={language === 'id' ? 'Keranjang Sampah' : 'Trash'}
+              aria-current={selectedSpecialView === 'trash' ? 'page' : undefined}
+              title={t.trash}
               className={`flex-1 min-w-0 flex items-center justify-between px-2 py-1 rounded transition whitespace-nowrap overflow-hidden ${
                 selectedSpecialView === 'trash'
                   ? 'bg-red-950/40 text-red-300 font-medium border-l-2 border-red-500'
-                  : 'text-slate-400 hover:bg-slate-800/60'
+                  : 'text-slate-300 hover:bg-slate-800/60'
               }`}
             >
               <div className="flex items-center gap-1.5 min-w-0 truncate">
-                <Trash2 className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                <Trash2 className="w-3.5 h-3.5 text-red-400 shrink-0" aria-hidden="true" />
                 <span className="truncate text-xs font-medium">{t.trash}</span>
               </div>
-              <span className="text-[10px] text-slate-500 font-mono shrink-0 ml-1.5">{trashCount}</span>
+              <span className="text-[10px] text-slate-400 font-mono shrink-0 ml-1.5">{trashCount}</span>
             </button>
             {trashCount > 0 && (
               <button
+                type="button"
                 onClick={onEmptyTrash}
                 title={language === 'id' ? 'Kosongkan Keranjang Sampah' : 'Empty Trash'}
+                aria-label={language === 'id' ? 'Kosongkan Keranjang Sampah' : 'Empty Trash'}
                 className="px-1.5 py-0.5 text-[10px] font-medium text-red-400 hover:text-red-300 hover:bg-red-950/50 rounded transition shrink-0 whitespace-nowrap border border-red-900/40 active:scale-95"
               >
                 {t.empty_trash}
@@ -1127,28 +1311,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
           </div>
         </div>
-      </div>
+      </nav>
 
       {/* Sidebar Footer: Synchronise button, Last sync time, PWA Install */}
       <div className="p-3 border-t border-slate-800/90 bg-[#151c28] space-y-2">
         <button
+          type="button"
           onClick={onSync}
           disabled={isSyncing}
           title={`${t.synchronise} (Ctrl+S)`}
           className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition disabled:opacity-50 whitespace-nowrap overflow-hidden select-none active:scale-[0.99]"
         >
-          <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
           <span className="whitespace-nowrap truncate font-semibold">
-            {isSyncing ? (t.syncing || (language === 'id' ? 'Sinkron...' : 'Syncing...')) : t.synchronise}
+            {isSyncing ? (t.syncing || t.sync_status_syncing) : t.synchronise}
           </span>
           {!isSyncing && (
-            <span className="text-[10px] opacity-80 font-mono ml-0.5 hidden sm:inline shrink-0 whitespace-nowrap">(Ctrl+S)</span>
+            <span className="text-[10px] opacity-80 font-mono ml-0.5 hidden sm:inline shrink-0 whitespace-nowrap" aria-hidden="true">(Ctrl+S)</span>
           )}
         </button>
 
-        <div className="flex items-center justify-between text-[10px] text-slate-500 px-1">
+        <div className="flex items-center justify-between text-[10px] text-slate-400 px-1">
           <span>{t.last_sync}</span>
-          <span className="text-slate-400">{formatLastSync(lastSyncTime)}</span>
+          <span className="text-slate-300">{formatLastSync(lastSyncTime)}</span>
         </div>
 
         {/* PWA Install Button */}
@@ -1206,6 +1391,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           theme={theme}
         />
       )}
-    </div>
+    </aside>
   );
 };

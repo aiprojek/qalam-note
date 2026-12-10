@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import type { Note, Folder, Tag, AppLanguage, KanbanStatus } from '../../types';
 import { formatDate } from '../../utils/i18n';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface KanbanModalProps {
   isOpen: boolean;
@@ -177,6 +179,29 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
   // Card menu popover state
   const [activeMenuNoteId, setActiveMenuNoteId] = useState<string | null>(null);
 
+  const t = getT(language);
+  const newTaskInputRef = useRef<HTMLInputElement>(null);
+
+  const handleEscapeOrClose = () => {
+    if (activeNewTaskCol) {
+      setActiveNewTaskCol(null);
+      setNewTaskTitle('');
+    } else if (activeMenuNoteId) {
+      setActiveMenuNoteId(null);
+    } else {
+      onClose();
+    }
+  };
+
+  const modalRef = useFocusTrap<HTMLDivElement>(isOpen, handleEscapeOrClose);
+
+  // Focus quick-add input when a column composer opens
+  useEffect(() => {
+    if (activeNewTaskCol) {
+      newTaskInputRef.current?.focus();
+    }
+  }, [activeNewTaskCol]);
+
   // Set default folder filter to activeFolderId if available
   useEffect(() => {
     if (activeFolderId && folders.some((f) => f.id === activeFolderId)) {
@@ -188,30 +213,13 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
 
   // Close menus on click outside
   useEffect(() => {
-    const handleWindowClick = () => setActiveMenuNoteId(null);
+    const handleWindowClick = (e: MouseEvent) => {
+      if ((e.target as HTMLElement | null)?.closest('[data-kanban-card-menu]')) return;
+      setActiveMenuNoteId(null);
+    };
     window.addEventListener('click', handleWindowClick);
     return () => window.removeEventListener('click', handleWindowClick);
   }, []);
-
-  // Keyboard escape
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (activeNewTaskCol) {
-          setActiveNewTaskCol(null);
-          setNewTaskTitle('');
-        } else if (activeMenuNoteId) {
-          setActiveMenuNoteId(null);
-        } else {
-          onClose();
-        }
-      }
-    };
-    if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
-    }
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, activeNewTaskCol, activeMenuNoteId, onClose]);
 
   // Filter notes
   const filteredNotes = useMemo(() => {
@@ -391,6 +399,10 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150 select-none">
       <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="kanban-modal-title"
         className={`flex flex-col w-full h-[96vh] max-w-[1500px] rounded-2xl shadow-2xl overflow-hidden border transition-colors ${
           isLight
             ? 'bg-slate-100 border-slate-300 text-slate-800'
@@ -407,15 +419,15 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 shadow-xs">
-                <Kanban className="w-5 h-5 text-indigo-400" />
+                <Kanban className="w-5 h-5 text-indigo-400" aria-hidden="true" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-base sm:text-lg font-bold tracking-tight flex items-center gap-2">
+                  <h2 id="kanban-modal-title" className="text-base sm:text-lg font-bold tracking-tight flex items-center gap-2">
                     <span className={isLight ? 'text-slate-900' : 'text-slate-100'}>
                       {isId ? 'Papan Kanban' : 'Kanban Board'}
                     </span>
-                    <span className={`text-xs font-normal select-none ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    <span className={`text-xs font-normal select-none ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                       · {totalCount} {isId ? 'item' : 'items'}
                     </span>
                   </h2>
@@ -445,7 +457,7 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                     style={{ width: `${completionPercentage}%` }}
                   />
                 </div>
-                <span className={`text-[11px] font-mono ${isLight ? 'text-slate-600' : 'text-slate-500'}`}>
+                <span className={`text-[11px] font-mono ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                   ({doneCount}/{totalCount})
                 </span>
               </div>
@@ -453,12 +465,13 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
+                aria-label={t.close}
                 title={isId ? 'Tutup Papan Kanban (Esc)' : 'Close Kanban Board (Esc)'}
                 className={`p-2 rounded-xl transition active:scale-95 ${
                   isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200' : 'text-slate-400 hover:text-white hover:bg-slate-800'
                 }`}
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -471,10 +484,11 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
               <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border-0 min-w-0 transition-colors ${
                 isLight ? 'bg-slate-100 hover:bg-slate-200/70 text-slate-800' : 'bg-slate-900/80 hover:bg-slate-800 text-slate-200'
               }`}>
-                <FolderIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                <FolderIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
                 <select
                   value={selectedFolderFilter}
                   onChange={(e) => setSelectedFolderFilter(e.target.value)}
+                  aria-label={isId ? 'Filter berdasarkan folder' : 'Filter by notebook'}
                   className={`bg-transparent border-0 outline-none text-xs font-medium cursor-pointer w-full sm:max-w-[150px] truncate ${
                     isLight ? 'text-slate-800' : 'text-slate-200'
                   }`}
@@ -495,10 +509,11 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                 <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border-0 min-w-0 transition-colors ${
                   isLight ? 'bg-slate-100 hover:bg-slate-200/70 text-slate-800' : 'bg-slate-900/80 hover:bg-slate-800 text-slate-200'
                 }`}>
-                  <TagIcon className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <TagIcon className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
                   <select
                     value={selectedTagFilter}
                     onChange={(e) => setSelectedTagFilter(e.target.value)}
+                    aria-label={isId ? 'Filter berdasarkan tag' : 'Filter by tag'}
                     className={`bg-transparent border-0 outline-none text-xs font-medium cursor-pointer w-full sm:max-w-[120px] truncate ${
                       isLight ? 'text-slate-800' : 'text-slate-200'
                     }`}
@@ -506,9 +521,9 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                     <option value="all" className={isLight ? 'bg-white text-slate-800' : 'bg-[#1e2739] text-slate-200'}>
                       {isId ? 'Semua Tag' : 'All Tags'}
                     </option>
-                    {tags.map((t) => (
-                      <option key={t.id} value={t.title} className={isLight ? 'bg-white text-slate-800' : 'bg-[#1e2739] text-slate-200'}>
-                        #{t.title}
+                    {tags.map((tItem) => (
+                      <option key={tItem.id} value={tItem.title} className={isLight ? 'bg-white text-slate-800' : 'bg-[#1e2739] text-slate-200'}>
+                        #{tItem.title}
                       </option>
                     ))}
                   </select>
@@ -519,12 +534,17 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
             {/* Sub-row 2: Navigation filter tabs & search input side-by-side on mobile */}
             <div className="flex items-center gap-2 w-full sm:w-auto sm:flex-1 sm:justify-end">
               {/* Type Filter Buttons */}
-              <div className={`flex items-center rounded-lg p-0.5 border shrink-0 ${
-                isLight ? 'bg-slate-200/80 border-slate-300' : 'bg-slate-900/80 border-slate-700/80'
-              }`}>
+              <div
+                role="group"
+                aria-label={isId ? 'Filter jenis item Kanban' : 'Filter Kanban item types'}
+                className={`flex items-center rounded-lg p-0.5 border shrink-0 ${
+                  isLight ? 'bg-slate-200/80 border-slate-300' : 'bg-slate-900/80 border-slate-700/80'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => setTypeFilter('all')}
+                  aria-pressed={typeFilter === 'all'}
                   className={`px-2 py-1 rounded-md text-[11px] font-medium transition ${
                     typeFilter === 'all'
                       ? 'bg-blue-600 text-white shadow-xs font-semibold'
@@ -538,6 +558,7 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setTypeFilter('todo')}
+                  aria-pressed={typeFilter === 'todo'}
                   className={`px-2 py-1 rounded-md text-[11px] font-medium transition flex items-center gap-1 ${
                     typeFilter === 'todo'
                       ? 'bg-blue-600 text-white shadow-xs font-semibold'
@@ -546,12 +567,13 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <CheckSquare className="w-3 h-3 text-blue-400" />
+                  <CheckSquare className="w-3 h-3 text-blue-400" aria-hidden="true" />
                   <span>To-Do</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTypeFilter('notes')}
+                  aria-pressed={typeFilter === 'notes'}
                   className={`px-2 py-1 rounded-md text-[11px] font-medium transition ${
                     typeFilter === 'notes'
                       ? 'bg-blue-600 text-white shadow-xs font-semibold'
@@ -566,25 +588,27 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
 
               {/* Search Input */}
               <div className="relative flex-1 min-w-0 sm:min-w-[180px] sm:max-w-[240px]">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label={isId ? 'Cari kartu Kanban' : 'Filter Kanban cards'}
                   placeholder={isId ? 'Cari kartu...' : 'Filter cards...'}
                   className={`w-full pl-8 pr-7 py-1.5 rounded-lg border text-xs outline-none focus:border-indigo-500 transition ${
                     isLight
-                      ? 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
-                      : 'bg-slate-900/90 border-slate-700/80 text-slate-200 placeholder-slate-500'
+                      ? 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-500'
+                      : 'bg-slate-900/90 border-slate-700/80 text-slate-200 placeholder-slate-400'
                   }`}
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
+                    aria-label={t.clear_search}
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-3 h-3" aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -620,7 +644,7 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                     className={`flex items-center justify-between px-3.5 py-3 border-b shrink-0 ${column.headerBg} ${column.borderColor}`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <ColumnIcon className={`w-4 h-4 ${column.color} shrink-0`} />
+                      <ColumnIcon className={`w-4 h-4 ${column.color} shrink-0`} aria-hidden="true" />
                       <h3 className={`font-bold text-xs tracking-tight truncate ${
                         isLight ? 'text-slate-900' : 'text-slate-100'
                       }`}>
@@ -639,10 +663,12 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                         setActiveNewTaskCol(isAddingHere ? null : column.id);
                         setNewTaskTitle('');
                       }}
+                      aria-label={isId ? `Tambah kartu di ${column.titleId}` : `Add card in ${column.titleEn}`}
+                      aria-expanded={isAddingHere}
                       title={isId ? 'Tambah kartu di kolom ini' : 'Add card in this column'}
                       className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/60 transition active:scale-95"
                     >
-                      <Plus className="w-4 h-4" />
+                      <Plus className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
 
@@ -654,8 +680,8 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                         : 'bg-slate-900/90 border-slate-800'
                     }`}>
                       <input
+                        ref={newTaskInputRef}
                         type="text"
-                        autoFocus
                         value={newTaskTitle}
                         onChange={(e) => setNewTaskTitle(e.target.value)}
                         onKeyDown={(e) => {
@@ -664,11 +690,12 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                             handleCreateCardSubmit(column.id);
                           }
                         }}
+                        aria-label={isId ? 'Judul tugas atau kartu baru' : 'New task title'}
                         placeholder={isId ? 'Judul tugas / kartu baru...' : 'New task title...'}
                         className={`w-full px-2.5 py-1.5 text-xs rounded-lg outline-none mb-2 transition-colors ${
                           isLight
                             ? 'bg-slate-50 border border-indigo-400 focus:border-indigo-600 focus:bg-white text-slate-900 placeholder:text-slate-500'
-                            : 'bg-[#18202e] border border-indigo-500/60 text-slate-200 placeholder-slate-500'
+                            : 'bg-[#18202e] border border-indigo-500/60 text-slate-200 placeholder-slate-400'
                         }`}
                       />
                       <div className="flex items-center justify-end gap-1.5">
@@ -701,8 +728,10 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                   {/* COLUMN CARDS SCROLLABLE LIST */}
                   <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5 custom-scrollbar">
                     {cards.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center h-36 text-center text-slate-500 p-4 border border-dashed border-slate-800/80 rounded-xl my-2">
-                        <ColumnIcon className="w-6 h-6 opacity-30 mb-1" />
+                      <div className={`flex flex-col items-center justify-center h-36 text-center p-4 border border-dashed rounded-xl my-2 ${
+                        isLight ? 'text-slate-600 border-slate-300' : 'text-slate-400 border-slate-800/80'
+                      }`}>
+                        <ColumnIcon className="w-6 h-6 opacity-40 mb-1" aria-hidden="true" />
                         <span className="text-[11px]">
                           {isId ? 'Belum ada kartu' : 'No cards here'}
                         </span>
@@ -723,6 +752,7 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                         const isCompleted = (note.is_todo && note.todo_completed > 0) || column.id === 'done';
                         const checklist = extractChecklistProgress(note.body);
                         const folder = folders.find((f) => f.id === note.folder_id);
+                        const cardTitle = note.title || (isId ? 'Catatan tanpa judul' : 'Untitled note');
 
                         // Check due date
                         const hasDue = note.todo_due && note.todo_due > 0;
@@ -738,8 +768,7 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                             draggable
                             onDragStart={(e) => handleDragStart(e, note.id)}
                             onDragEnd={handleDragEnd}
-                            onClick={() => onSelectNote(note.id)}
-                            className={`group relative flex flex-col p-3 rounded-xl border transition-all duration-150 cursor-pointer shadow-xs select-none ${
+                            className={`group relative flex flex-col p-3 rounded-xl border transition-all duration-150 shadow-xs select-none ${
                               isDragging
                                 ? 'opacity-40 scale-95 border-indigo-500'
                                 : isLight
@@ -754,6 +783,8 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                                   <button
                                     type="button"
                                     onClick={(e) => handleToggleTodoCheckbox(e, note)}
+                                    aria-label={`${isCompleted ? (isId ? 'Tandai belum selesai' : 'Mark incomplete') : (isId ? 'Tandai selesai' : 'Mark completed')}: ${cardTitle}`}
+                                    aria-pressed={isCompleted}
                                     title={
                                       isCompleted
                                         ? isId ? 'Tandai belum selesai' : 'Mark incomplete'
@@ -762,15 +793,17 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                                     className="mt-0.5 text-slate-400 hover:text-emerald-400 transition shrink-0"
                                   >
                                     {isCompleted ? (
-                                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                                      <CheckCircle2 className="w-4 h-4 text-emerald-400" aria-hidden="true" />
                                     ) : (
-                                      <div className="w-4 h-4 rounded-md border border-slate-600 hover:border-blue-400" />
+                                      <div className="w-4 h-4 rounded-md border border-slate-500 hover:border-blue-400" aria-hidden="true" />
                                     )}
                                   </button>
                                 )}
 
-                                <span
-                                  className={`text-xs leading-snug line-clamp-2 ${
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectNote(note.id)}
+                                  className={`text-left text-xs leading-snug line-clamp-2 cursor-pointer hover:underline ${
                                     isCompleted
                                       ? 'line-through text-slate-400'
                                       : isLight
@@ -778,33 +811,37 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                                       : 'text-slate-100 font-semibold'
                                   }`}
                                 >
-                                  {note.title || (isId ? 'Catatan tanpa judul' : 'Untitled note')}
-                                </span>
+                                  {cardTitle}
+                                </button>
                               </div>
 
                               {/* Card Action Menu Toggle */}
-                              <div className="relative shrink-0 flex items-center gap-1">
+                              <div data-kanban-card-menu className="relative shrink-0 flex items-center gap-1">
                                 {note.is_pinned && (
-                                  <Pin className="w-3 h-3 text-blue-400 rotate-45 shrink-0" />
+                                  <Pin className="w-3 h-3 text-blue-400 rotate-45 shrink-0" aria-hidden="true" />
                                 )}
                                 {note.is_favorite && (
-                                  <Star className="w-3 h-3 text-amber-400 fill-amber-400 shrink-0" />
+                                  <Star className="w-3 h-3 text-amber-400 fill-amber-400 shrink-0" aria-hidden="true" />
                                 )}
                                 <button
                                   type="button"
+                                  aria-label={`${t.note_actions}: ${cardTitle}`}
+                                  aria-expanded={activeMenuNoteId === note.id}
+                                  aria-haspopup="menu"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setActiveMenuNoteId(activeMenuNoteId === note.id ? null : note.id);
                                   }}
                                   className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-700/60 opacity-60 group-hover:opacity-100 transition"
                                 >
-                                  <MoreVertical className="w-3.5 h-3.5" />
+                                  <MoreVertical className="w-3.5 h-3.5" aria-hidden="true" />
                                 </button>
 
                                 {/* Dropdown menu for moving to other columns or viewing note */}
                                 {activeMenuNoteId === note.id && (
                                   <div
-                                    onClick={(e) => e.stopPropagation()}
+                                    role="menu"
+                                    aria-label={`${t.note_actions}: ${cardTitle}`}
                                     className="absolute right-0 top-7 z-30 w-44 rounded-xl bg-[#1e2739] border border-slate-700/80 py-1 shadow-2xl text-xs text-slate-200 animate-in fade-in duration-100"
                                   >
                                     <div className="px-3 py-1 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
@@ -814,17 +851,18 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                                       <button
                                         key={c.id}
                                         type="button"
+                                        role="menuitem"
                                         disabled={c.id === column.id}
                                         onClick={() => handleMoveNote(note.id, c.id)}
                                         className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-blue-600 hover:text-white transition disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-slate-400`}
                                       >
                                         <div className="flex items-center gap-2">
-                                          <c.icon className={`w-3.5 h-3.5 ${c.color}`} />
+                                          <c.icon className={`w-3.5 h-3.5 ${c.color}`} aria-hidden="true" />
                                           <span className="truncate">
                                             {isId ? c.titleId : c.titleEn}
                                           </span>
                                         </div>
-                                        {c.id === column.id && <Check className="w-3.5 h-3.5 text-blue-400" />}
+                                        {c.id === column.id && <Check className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />}
                                       </button>
                                     ))}
 
@@ -832,26 +870,28 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
 
                                     <button
                                       type="button"
+                                      role="menuitem"
                                       onClick={() => {
                                         onSelectNote(note.id);
                                         onClose();
                                       }}
                                       className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white transition flex items-center gap-2 text-blue-400"
                                     >
-                                      <ExternalLink className="w-3.5 h-3.5" />
+                                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                                       <span>{isId ? 'Buka di Editor' : 'Open in Editor'}</span>
                                     </button>
 
                                     {onDeleteNote && (
                                       <button
                                         type="button"
+                                        role="menuitem"
                                         onClick={() => {
                                           onDeleteNote(note.id);
                                           setActiveMenuNoteId(null);
                                         }}
                                         className="w-full px-3 py-1.5 text-left hover:bg-red-600 hover:text-white transition flex items-center gap-2 text-red-400"
                                       >
-                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                                         <span>{isId ? 'Pindahkan ke Sampah' : 'Move to Trash'}</span>
                                       </button>
                                     )}
@@ -921,7 +961,7 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                                   </span>
                                 ))}
                                 {(note.tags || []).length > 2 && (
-                                  <span className={`text-[9px] ${isLight ? 'text-slate-600' : 'text-slate-500'}`}>
+                                  <span className={`text-[9px] ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                                     +{(note.tags || []).length - 2}
                                   </span>
                                 )}
@@ -946,9 +986,9 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
                                   }
                                 >
                                   {isOverdue ? (
-                                    <AlertCircle className="w-3 h-3 text-red-400" />
+                                    <AlertCircle className="w-3 h-3 text-red-400" aria-hidden="true" />
                                   ) : (
-                                    <Calendar className="w-3 h-3 text-slate-400" />
+                                    <Calendar className="w-3 h-3 text-slate-400" aria-hidden="true" />
                                   )}
                                   <span>{formatDate(note.todo_due, 'DD/MM/YYYY', language)}</span>
                                 </div>
@@ -967,14 +1007,14 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
 
         {/* BOTTOM FOOTER INFO */}
         <div
-          className={`flex items-center justify-between px-4 sm:px-6 py-2.5 border-t text-[11px] text-slate-400 shrink-0 ${
-            isLight ? 'bg-slate-200/50 border-slate-300' : 'bg-[#151c2a] border-slate-800'
+          className={`flex items-center justify-between px-4 sm:px-6 py-2.5 border-t text-[11px] shrink-0 ${
+            isLight ? 'bg-slate-200/50 border-slate-300 text-slate-700' : 'bg-[#151c2a] border-slate-800 text-slate-400'
           }`}
         >
           <div className="flex items-center gap-3">
             <span>
-              {isId ? '💡 Tips:' : '💡 Tip:'}{' '}
-              <span className="text-slate-300">
+              <span aria-hidden="true">💡</span> {isId ? 'Tips:' : 'Tip:'}{' '}
+              <span className={isLight ? 'text-slate-700' : 'text-slate-300'}>
                 {isId
                   ? 'Tarik & lepas kartu untuk memindahkan status, atau klik titik tiga untuk opsi instan.'
                   : 'Drag & drop cards to change status, or click three dots for instant options.'}
@@ -983,7 +1023,7 @@ export const KanbanModal: React.FC<KanbanModalProps> = ({
           </div>
 
           <div className="flex items-center gap-3 font-mono text-[10px]">
-            <span className="hidden sm:inline text-slate-500">
+            <span className={`hidden sm:inline ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
               Esc: {isId ? 'Tutup' : 'Close'}
             </span>
             <button

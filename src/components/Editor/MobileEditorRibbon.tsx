@@ -48,6 +48,8 @@ import {
   Copy,
   Check,
 } from 'lucide-react';
+import { getT } from '../../utils/i18n';
+import { useRovingToolbar } from '../../hooks/useRovingToolbar';
 import type { AppLanguage, Note } from '../../types';
 
 interface MobileEditorRibbonProps {
@@ -102,6 +104,8 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
   onMarkdownViewModeChange,
 }) => {
   const isId = language === 'id';
+  const t = getT(language);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
   const [listMenuAnchor, setListMenuAnchor] = useState<{
@@ -109,6 +113,12 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
     bottom: number;
     left: number;
   } | null>(null);
+
+  const { onKeyDown: handleToolbarKeyDown, onFocusCapture: handleToolbarFocusCapture } = useRovingToolbar(
+    toolbarRef,
+    'horizontal',
+    [settingsEditorMode, markdownViewMode, isEncrypted, isUnlocked]
+  );
 
   const handleCopyMarkdown = () => {
     if (onCopyMarkdown) {
@@ -126,13 +136,23 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
   };
 
   return (
-    <div className="flex items-center h-11 px-2 bg-[#171f2c] border-t border-slate-700/80 text-slate-300 select-none overflow-x-auto no-scrollbar flex-nowrap gap-1 shrink-0 w-full z-20">
+    <div
+      ref={toolbarRef}
+      role="toolbar"
+      aria-label={t.toolbar_mobile}
+      aria-orientation="horizontal"
+      onKeyDown={handleToolbarKeyDown}
+      onFocusCapture={handleToolbarFocusCapture}
+      className="flex items-center h-11 px-2 bg-[#171f2c] border-t border-slate-700/80 text-slate-300 select-none overflow-x-auto no-scrollbar flex-nowrap gap-1 shrink-0 w-full z-20"
+    >
       {/* Hidden file input for image/file attachments */}
       <input
         type="file"
         ref={fileInputRef}
         onChange={handleFileChange}
         accept="image/*,.pdf,.txt,.doc,.docx"
+        tabIndex={-1}
+        aria-hidden="true"
         className="hidden"
       />
 
@@ -142,9 +162,10 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('undo')}
         title={isId ? 'Urungkan (Undo)' : 'Undo'}
+        aria-label={isId ? 'Urungkan (Undo)' : 'Undo'}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <Undo2 className="w-4 h-4" />
+        <Undo2 className="w-4 h-4" aria-hidden="true" />
       </button>
 
       <button
@@ -152,42 +173,46 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('redo')}
         title={isId ? 'Ulangi (Redo)' : 'Redo'}
+        aria-label={isId ? 'Ulangi (Redo)' : 'Redo'}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <Redo2 className="w-4 h-4" />
+        <Redo2 className="w-4 h-4" aria-hidden="true" />
       </button>
 
-      <span className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
+      <span aria-hidden="true" className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
 
       {/* 2. Text Styles */}
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('bold')}
-        title={isId ? 'Tebal (Bold)' : 'Bold'}
+        title={t.tb_bold}
+        aria-label={t.tb_bold}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <Bold className="w-4 h-4" />
+        <Bold className="w-4 h-4" aria-hidden="true" />
       </button>
 
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('italic')}
-        title={isId ? 'Miring (Italic)' : 'Italic'}
+        title={t.tb_italic}
+        aria-label={t.tb_italic}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <Italic className="w-4 h-4" />
+        <Italic className="w-4 h-4" aria-hidden="true" />
       </button>
 
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('strikethrough')}
-        title={isId ? 'Coret (Strikethrough)' : 'Strikethrough'}
+        title={t.tb_strikethrough}
+        aria-label={t.tb_strikethrough}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <Strikethrough className="w-4 h-4" />
+        <Strikethrough className="w-4 h-4" aria-hidden="true" />
       </button>
 
       <button
@@ -195,9 +220,10 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('underline')}
         title={isId ? 'Garis Bawah (Underline)' : 'Underline'}
+        aria-label={isId ? 'Garis Bawah (Underline)' : 'Underline'}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <Underline className="w-4 h-4" />
+        <Underline className="w-4 h-4" aria-hidden="true" />
       </button>
 
       <button
@@ -205,55 +231,60 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('highlight')}
         title={isId ? 'Sorot Teks (Highlight)' : 'Highlight'}
+        aria-label={isId ? 'Sorot Teks (Highlight)' : 'Highlight'}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-amber-300 shrink-0"
       >
-        <Highlighter className="w-4 h-4" />
+        <Highlighter className="w-4 h-4" aria-hidden="true" />
       </button>
 
-      <span className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
+      <span aria-hidden="true" className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
 
       {/* 3. Headings */}
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('h1')}
-        title="Heading 1"
+        title={t.tb_h1}
+        aria-label={t.tb_h1}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <Heading1 className="w-4 h-4" />
+        <Heading1 className="w-4 h-4" aria-hidden="true" />
       </button>
 
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('h2')}
-        title="Heading 2"
+        title={t.tb_h2}
+        aria-label={t.tb_h2}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <Heading2 className="w-4 h-4" />
+        <Heading2 className="w-4 h-4" aria-hidden="true" />
       </button>
 
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('h3')}
-        title="Heading 3"
+        title={t.tb_h3}
+        aria-label={t.tb_h3}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <Heading3 className="w-4 h-4" />
+        <Heading3 className="w-4 h-4" aria-hidden="true" />
       </button>
 
-      <span className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
+      <span aria-hidden="true" className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
 
       {/* 4. Checkbox / Todo & Lists */}
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('todo')}
-        title={isId ? 'Daftar Tugas (Checkbox)' : 'Checklist'}
+        title={t.tb_todo}
+        aria-label={t.tb_todo}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-amber-400 shrink-0"
       >
-        <CheckSquare className="w-4 h-4" />
+        <CheckSquare className="w-4 h-4" aria-hidden="true" />
       </button>
 
       {/* Bullet List with Mobile Gallery */}
@@ -262,10 +293,11 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onCommand('bullet')}
-          title={isId ? 'Daftar Poin (Bullet List)' : 'Bullet List'}
+          title={t.tb_bullet}
+          aria-label={t.tb_bullet}
           className="h-[34px] px-2 flex items-center justify-center rounded-l-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300"
         >
-          <List className="w-4 h-4" />
+          <List className="w-4 h-4" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -283,14 +315,17 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
               });
             }
           }}
+          aria-expanded={listMenuAnchor?.mode === 'bullet'}
+          aria-haspopup="dialog"
           title={isId ? 'Pilihan Simbol Poin' : 'Bullet Library'}
+          aria-label={isId ? 'Pilihan Simbol Poin' : 'Bullet Library'}
           className={`h-[34px] px-1.5 -ml-0.5 flex items-center justify-center rounded-r-lg transition cursor-pointer ${
             listMenuAnchor?.mode === 'bullet'
               ? 'bg-blue-600/30 text-blue-400'
               : 'hover:bg-slate-700/70 text-slate-400 hover:text-white'
           }`}
         >
-          <ChevronDown className="w-2.5 h-2.5" />
+          <ChevronDown className="w-2.5 h-2.5" aria-hidden="true" />
         </button>
       </div>
 
@@ -300,10 +335,11 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onCommand('numbered')}
-          title={isId ? 'Daftar Angka (Numbered List)' : 'Numbered List'}
+          title={t.tb_numbered}
+          aria-label={t.tb_numbered}
           className="h-[34px] px-2 flex items-center justify-center rounded-l-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300"
         >
-          <ListOrdered className="w-4 h-4" />
+          <ListOrdered className="w-4 h-4" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -321,14 +357,17 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
               });
             }
           }}
+          aria-expanded={listMenuAnchor?.mode === 'ordered'}
+          aria-haspopup="dialog"
           title={isId ? 'Pilihan Penomoran & Abjad' : 'Numbering Library'}
+          aria-label={isId ? 'Pilihan Penomoran & Abjad' : 'Numbering Library'}
           className={`h-[34px] px-1.5 -ml-0.5 flex items-center justify-center rounded-r-lg transition cursor-pointer ${
             listMenuAnchor?.mode === 'ordered'
               ? 'bg-blue-600/30 text-blue-400'
               : 'hover:bg-slate-700/70 text-slate-400 hover:text-white'
           }`}
         >
-          <ChevronDown className="w-2.5 h-2.5" />
+          <ChevronDown className="w-2.5 h-2.5" aria-hidden="true" />
         </button>
       </div>
 
@@ -336,33 +375,36 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('outdent')}
-        title={isId ? 'Kurangi Indentasi (Shift+Tab / Ctrl+[)' : 'Decrease Indent (Shift+Tab / Ctrl+[)'}
+        title={t.tb_outdent}
+        aria-label={t.tb_outdent}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <IndentDecrease className="w-4 h-4" />
+        <IndentDecrease className="w-4 h-4" aria-hidden="true" />
       </button>
 
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('indent')}
-        title={isId ? 'Tambah Indentasi (Tab / Ctrl+]) - Sub-Daftar Bertingkat' : 'Increase Indent (Tab / Ctrl+]) - Multilevel List'}
+        title={t.tb_indent}
+        aria-label={t.tb_indent}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <IndentIncrease className="w-4 h-4" />
+        <IndentIncrease className="w-4 h-4" aria-hidden="true" />
       </button>
 
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('quote')}
-        title={isId ? 'Kutipan (Blockquote)' : 'Blockquote'}
+        title={t.tb_quote}
+        aria-label={t.tb_quote}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <Quote className="w-4 h-4" />
+        <Quote className="w-4 h-4" aria-hidden="true" />
       </button>
 
-      <span className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
+      <span aria-hidden="true" className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
 
       {/* 5. Code & Callout */}
       <button
@@ -370,9 +412,10 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('code')}
         title={isId ? 'Blok Kode (Code Block ```)' : 'Code Block'}
+        aria-label={isId ? 'Blok Kode (Code Block ```)' : 'Code Block'}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-blue-400 shrink-0"
       >
-        <Code className="w-4 h-4" />
+        <Code className="w-4 h-4" aria-hidden="true" />
       </button>
 
       <button
@@ -380,9 +423,10 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('code-inline')}
         title={isId ? 'Kode Segaris (Inline Code)' : 'Inline Code'}
+        aria-label={isId ? 'Kode Segaris (Inline Code)' : 'Inline Code'}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-emerald-400 shrink-0"
       >
-        <Terminal className="w-4 h-4" />
+        <Terminal className="w-4 h-4" aria-hidden="true" />
       </button>
 
       <button
@@ -390,22 +434,24 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('callout')}
         title={isId ? 'Kotak Catatan / Callout (> [!NOTE])' : 'Callout Box'}
+        aria-label={isId ? 'Kotak Catatan / Callout (> [!NOTE])' : 'Callout Box'}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-sky-400 shrink-0"
       >
-        <AlertCircle className="w-4 h-4" />
+        <AlertCircle className="w-4 h-4" aria-hidden="true" />
       </button>
 
-      <span className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
+      <span aria-hidden="true" className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
 
       {/* 6. Links */}
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('link')}
-        title={isId ? 'Sisipkan Tautan Web' : 'Insert Web Link'}
+        title={t.tb_link}
+        aria-label={t.tb_link}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <Link className="w-4 h-4" />
+        <Link className="w-4 h-4" aria-hidden="true" />
       </button>
 
       <button
@@ -413,12 +459,13 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('wikilink')}
         title={isId ? 'WikiLink Catatan ([[...]])' : 'Note WikiLink ([[...]])'}
+        aria-label={isId ? 'WikiLink Catatan ([[...]])' : 'Note WikiLink ([[...]])'}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-blue-400 shrink-0"
       >
-        <Link2 className="w-4 h-4" />
+        <Link2 className="w-4 h-4" aria-hidden="true" />
       </button>
 
-      <span className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
+      <span aria-hidden="true" className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
 
       {/* 7. Media & Creative Tools */}
       {/* Handwriting / Sketch Canvas */}
@@ -427,9 +474,10 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
           type="button"
           onClick={onOpenDrawingCanvas}
           title={isId ? 'Kanvas Sketsa Tangan' : 'Handwriting Sketch'}
+          aria-label={isId ? 'Kanvas Sketsa Tangan' : 'Handwriting Sketch'}
           className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-amber-400 shrink-0"
         >
-          <PenTool className="w-4 h-4" />
+          <PenTool className="w-4 h-4" aria-hidden="true" />
         </button>
       )}
 
@@ -444,10 +492,11 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
             fileInputRef.current?.click();
           }
         }}
-        title={isId ? 'Sisipkan Gambar (Folder / Tautan)' : 'Insert Image (Folder / Link)'}
+        title={t.tb_image}
+        aria-label={t.tb_image}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-sky-400 shrink-0"
       >
-        <ImageIcon className="w-4 h-4" />
+        <ImageIcon className="w-4 h-4" aria-hidden="true" />
       </button>
 
       {/* File Attachment (Folder or Link) */}
@@ -459,10 +508,11 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
             onOpenAttachmentModal();
           }
         }}
-        title={isId ? 'Sisipkan Berkas Lampiran (Folder / Tautan)' : 'Insert File Attachment (Folder / Link)'}
+        title={t.tb_attachment}
+        aria-label={t.tb_attachment}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-emerald-400 shrink-0"
       >
-        <Paperclip className="w-4 h-4" />
+        <Paperclip className="w-4 h-4" aria-hidden="true" />
       </button>
 
       {/* Voice Memo */}
@@ -471,9 +521,10 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
           type="button"
           onClick={onOpenVoiceRecorder}
           title={isId ? 'Memo Suara' : 'Voice Memo'}
+          aria-label={isId ? 'Rekam Memo Suara' : 'Record Voice Memo'}
           className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-red-400 shrink-0"
         >
-          <Mic className="w-4 h-4" />
+          <Mic className="w-4 h-4" aria-hidden="true" />
         </button>
       )}
 
@@ -482,10 +533,11 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         <button
           type="button"
           onClick={onOpenTemplates}
-          title={isId ? 'Templat Catatan' : 'Note Templates'}
+          title={t.open_templates_modal}
+          aria-label={t.open_templates_modal}
           className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-purple-400 shrink-0"
         >
-          <Sparkles className="w-4 h-4" />
+          <Sparkles className="w-4 h-4" aria-hidden="true" />
         </button>
       )}
 
@@ -494,10 +546,11 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('table')}
-        title={isId ? 'Sisipkan Tabel' : 'Insert Table'}
+        title={t.tb_table}
+        aria-label={t.tb_table}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-cyan-400 shrink-0"
       >
-        <TableIcon className="w-4 h-4" />
+        <TableIcon className="w-4 h-4" aria-hidden="true" />
       </button>
 
       {/* Math Formula */}
@@ -505,10 +558,11 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('math')}
-        title={isId ? 'Rumus Matematika ($$)' : 'Math Formula'}
+        title={t.tb_math}
+        aria-label={t.tb_math}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-purple-400 shrink-0"
       >
-        <Calculator className="w-4 h-4" />
+        <Calculator className="w-4 h-4" aria-hidden="true" />
       </button>
 
       {/* Collapsible Details */}
@@ -517,9 +571,10 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('details')}
         title={isId ? 'Kotak Rincian Terlipat (<details>)' : 'Collapsible Spoiler'}
+        aria-label={isId ? 'Kotak Rincian Terlipat (<details>)' : 'Collapsible Spoiler'}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
       >
-        <ChevronDown className="w-4 h-4" />
+        <ChevronDown className="w-4 h-4" aria-hidden="true" />
       </button>
 
       {/* Footnote */}
@@ -528,9 +583,10 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('footnote')}
         title={isId ? 'Catatan Kaki ([^1])' : 'Footnote'}
+        aria-label={isId ? 'Catatan Kaki ([^1])' : 'Footnote'}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-teal-400 shrink-0"
       >
-        <Bookmark className="w-4 h-4" />
+        <Bookmark className="w-4 h-4" aria-hidden="true" />
       </button>
 
       {/* Horizontal Divider */}
@@ -538,23 +594,25 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('hr')}
-        title={isId ? 'Garis Pemisah (---)' : 'Horizontal Line'}
+        title={t.tb_hr}
+        aria-label={t.tb_hr}
         className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-400 shrink-0"
       >
-        <Minus className="w-4 h-4" />
+        <Minus className="w-4 h-4" aria-hidden="true" />
       </button>
 
-      <span className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
+      <span aria-hidden="true" className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
 
       {/* 8. Text Direction (LTR / RTL) */}
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('dir-ltr')}
-        title={isId ? 'Terapkan Arah Kiri-ke-Kanan (LTR)' : 'Left-to-Right (LTR)'}
+        title={t.tb_ltr}
+        aria-label={t.tb_ltr}
         className="h-[34px] px-2 flex items-center gap-1 rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 text-[11px] font-mono shrink-0"
       >
-        <AlignLeft className="w-3.5 h-3.5 text-blue-400" />
+        <AlignLeft className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
         <span>LTR</span>
       </button>
 
@@ -562,21 +620,28 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onCommand('dir-rtl')}
-        title={isId ? 'Terapkan Arah Kanan-ke-Kiri (RTL)' : 'Right-to-Left (RTL)'}
+        title={t.tb_rtl}
+        aria-label={t.tb_rtl}
         className="h-[34px] px-2 flex items-center gap-1 rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 text-[11px] font-mono shrink-0"
       >
-        <AlignRight className="w-3.5 h-3.5 text-amber-400" />
+        <AlignRight className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
         <span>RTL</span>
       </button>
 
-      <span className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
+      <span aria-hidden="true" className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
 
       {/* 9. Markdown View Mode (Raw vs Split) - if in markdown mode */}
       {settingsEditorMode === 'markdown' && onMarkdownViewModeChange && (
         <button
           type="button"
+          aria-pressed={markdownViewMode === 'split'}
           onClick={() => onMarkdownViewModeChange(markdownViewMode === 'split' ? 'raw' : 'split')}
           title={
+            markdownViewMode === 'split'
+              ? isId ? 'Kembali ke Editor Tunggal (Raw)' : 'Single Editor View'
+              : isId ? 'Tampilan Belah dengan Pratinjau (Split)' : 'Split Preview View'
+          }
+          aria-label={
             markdownViewMode === 'split'
               ? isId ? 'Kembali ke Editor Tunggal (Raw)' : 'Single Editor View'
               : isId ? 'Tampilan Belah dengan Pratinjau (Split)' : 'Split Preview View'
@@ -587,7 +652,7 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
               : 'hover:bg-slate-700/70 text-slate-300 border-slate-700'
           }`}
         >
-          <Columns className="w-3.5 h-3.5 text-blue-400" />
+          <Columns className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
           <span className="text-[11px] font-mono">{markdownViewMode === 'split' ? 'Split' : 'Raw'}</span>
         </button>
       )}
@@ -598,7 +663,8 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         <button
           type="button"
           onClick={onOpenPublish}
-          title={isId ? 'Publikasikan Catatan ke Web' : 'Publish Note to Web'}
+          title={t.open_publish_modal}
+          aria-label={t.open_publish_modal}
           className={`h-[34px] px-2.5 flex items-center gap-1.5 rounded-lg text-xs font-medium transition shrink-0 ${
             note?.published_info?.is_published
               ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/50'
@@ -607,12 +673,12 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         >
           {note?.published_info?.is_published ? (
             <>
-              <Share2 className="w-3.5 h-3.5 text-emerald-400" />
+              <Share2 className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
               <span className="text-[11px]">{isId ? 'Online' : 'Published'}</span>
             </>
           ) : (
             <>
-              <Globe className="w-3.5 h-3.5" />
+              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="text-[11px]">{isId ? 'Publikasi' : 'Publish'}</span>
             </>
           )}
@@ -624,7 +690,15 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         <button
           type="button"
           onClick={onToggleEncrypt}
+          aria-pressed={isEncrypted}
           title={
+            isEncrypted
+              ? isUnlocked
+                ? isId ? 'Catatan Terenkripsi (Brankas Terbuka)' : 'Encrypted (Vault Unlocked)'
+                : isId ? 'Catatan Terenkripsi (Terkunci)' : 'Encrypted (Locked)'
+              : isId ? 'Enkripsi Catatan (E2EE)' : 'Encrypt Note (E2EE)'
+          }
+          aria-label={
             isEncrypted
               ? isUnlocked
                 ? isId ? 'Catatan Terenkripsi (Brankas Terbuka)' : 'Encrypted (Vault Unlocked)'
@@ -640,9 +714,9 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
           }`}
         >
           {isEncrypted ? (
-            isUnlocked ? <Unlock className="w-4 h-4 text-emerald-400" /> : <Lock className="w-4 h-4 text-amber-400" />
+            isUnlocked ? <Unlock className="w-4 h-4 text-emerald-400" aria-hidden="true" /> : <Lock className="w-4 h-4 text-amber-400" aria-hidden="true" />
           ) : (
-            <Lock className="w-4 h-4" />
+            <Lock className="w-4 h-4" aria-hidden="true" />
           )}
         </button>
       )}
@@ -653,9 +727,10 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
           type="button"
           onClick={onOpenRevisionHistory}
           title={isId ? 'Riwayat Versi (Time Machine)' : 'Version History'}
+          aria-label={isId ? 'Riwayat Versi (Time Machine)' : 'Version History'}
           className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-blue-400 shrink-0"
         >
-          <History className="w-4 h-4" />
+          <History className="w-4 h-4" aria-hidden="true" />
         </button>
       )}
 
@@ -665,9 +740,10 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
           type="button"
           onClick={onOpenExportModal}
           title={isId ? 'Ekspor Catatan (PDF Langsung, Word DOCX, MD)' : 'Export Note (Direct PDF, Word DOCX, MD)'}
+          aria-label={isId ? 'Ekspor Catatan (PDF Langsung, Word DOCX, MD)' : 'Export Note (Direct PDF, Word DOCX, MD)'}
           className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 hover:bg-blue-600 hover:text-white active:bg-blue-600 active:text-white transition shrink-0"
         >
-          <FileDown className="w-4 h-4" />
+          <FileDown className="w-4 h-4" aria-hidden="true" />
         </button>
       ) : (
         <>
@@ -677,9 +753,10 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
               type="button"
               onClick={onExportPdf}
               title={isId ? 'Cetak / Ekspor PDF' : 'Print / Export PDF'}
+              aria-label={isId ? 'Cetak / Ekspor PDF' : 'Print / Export PDF'}
               className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-emerald-400 shrink-0"
             >
-              <Printer className="w-4 h-4" />
+              <Printer className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
 
@@ -689,9 +766,10 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
               type="button"
               onClick={onExportMarkdown}
               title={isId ? 'Unduh Berkas Markdown (.md)' : 'Download Markdown (.md)'}
+              aria-label={isId ? 'Unduh Berkas Markdown (.md)' : 'Download Markdown (.md)'}
               className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
             >
-              <Download className="w-4 h-4" />
+              <Download className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
         </>
@@ -702,14 +780,15 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         <button
           type="button"
           onClick={handleCopyMarkdown}
-          title={isId ? 'Salin Seluruh Catatan (Format Markdown)' : 'Copy Entire Note as Markdown'}
+          title={t.tb_copy_markdown}
+          aria-label={copied ? t.tb_copy_copied_badge : t.tb_copy_markdown}
           className={`min-w-[34px] h-[34px] flex items-center justify-center rounded-lg border transition shrink-0 active:scale-95 ${
             copied
               ? 'bg-emerald-600/30 text-emerald-300 border-emerald-500/50'
               : 'bg-cyan-600/20 text-cyan-400 border-cyan-500/30 hover:bg-cyan-600 hover:text-white'
           }`}
         >
-          {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+          {copied ? <Check className="w-4 h-4 text-emerald-400" aria-hidden="true" /> : <Copy className="w-4 h-4" aria-hidden="true" />}
         </button>
       )}
 
@@ -718,10 +797,11 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
         <button
           type="button"
           onClick={onOpenInfo}
-          title={isId ? 'Informasi & Statistik Catatan' : 'Note Info & Stats'}
+          title={t.tb_note_properties}
+          aria-label={t.tb_note_properties}
           className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-slate-300 shrink-0"
         >
-          <Info className="w-4 h-4 text-blue-400" />
+          <Info className="w-4 h-4 text-blue-400" aria-hidden="true" />
         </button>
       )}
 
@@ -735,9 +815,14 @@ export const MobileEditorRibbon: React.FC<MobileEditorRibbonProps> = ({
               ? isId ? 'Panduan Rumus Matematika' : 'Math Guide'
               : isId ? 'Panduan Sintaks Markdown' : 'Markdown Guide'
           }
+          aria-label={
+            settingsEditorMode === 'wysiwyg'
+              ? isId ? 'Panduan Rumus Matematika' : 'Math Guide'
+              : isId ? 'Panduan Sintaks Markdown' : 'Markdown Guide'
+          }
           className="min-w-[34px] h-[34px] flex items-center justify-center rounded-lg hover:bg-slate-700/70 active:bg-blue-600 active:text-white transition text-amber-400 shrink-0"
         >
-          <HelpCircle className="w-4 h-4" />
+          <HelpCircle className="w-4 h-4" aria-hidden="true" />
         </button>
       )}
 

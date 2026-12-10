@@ -80,6 +80,21 @@ npm run build
 
 Hasil build statis akan berada di direktori `dist/`.
 
+### ♿ Pemeriksaan Aksesibilitas (WCAG 2.1 AA)
+
+Proyek ini dilengkapi pemeriksaan aksesibilitas statis (`eslint-plugin-jsx-a11y`) dan pengujian DOM otomatis (`vitest-axe` / `axe-core`) untuk alur utama (`NoteList`, `Sidebar`, `SettingsModal`, `UnlockVaultModal`, dan `EditorToolbar`):
+
+```bash
+# 1. Audit aturan JSX a11y pada seluruh komponen
+npm run lint:a11y
+
+# 2. Jalankan tes render otomatis vitest-axe
+npm run test:a11y
+
+# 3. Jalankan type-check TypeScript dan seluruh rangkaian tes
+npm run lint && npm test
+```
+
 ### 🌐 Konfigurasi Deployment (Cloudflare Pages / Vercel / Netlify)
 
 Untuk melakukan deploy pada **Cloudflare Pages**:

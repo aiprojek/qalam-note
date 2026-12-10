@@ -165,7 +165,7 @@ export const MiniCalendar: React.FC<MiniCalendarProps> = ({
       {/* Month & Year Navigation Header */}
       <div className="flex items-center justify-between mb-2.5">
         <div className="flex items-center gap-1.5 font-bold text-xs">
-          <CalendarIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+          <CalendarIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
           <span className={isLight ? 'text-slate-800' : 'text-slate-200'}>
             {monthNames[currentMonth]} {currentYear}
           </span>
@@ -176,9 +176,10 @@ export const MiniCalendar: React.FC<MiniCalendarProps> = ({
             type="button"
             onClick={handleJumpToday}
             title={isId ? 'Lompat ke Hari Ini' : 'Jump to Today'}
-            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition active:scale-95 ${
+            aria-label={isId ? 'Lompat ke Hari Ini' : 'Jump to Today'}
+            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition active:scale-95 qalam-compact-touch ${
               isLight
-                ? 'border-slate-300 hover:bg-slate-100 text-slate-600'
+                ? 'border-slate-300 hover:bg-slate-100 text-slate-700'
                 : 'border-slate-700 hover:bg-slate-800 text-slate-300'
             }`}
           >
@@ -189,37 +190,39 @@ export const MiniCalendar: React.FC<MiniCalendarProps> = ({
             type="button"
             onClick={handlePrevMonth}
             title={isId ? 'Bulan Sebelumnya' : 'Previous Month'}
-            className={`p-1 rounded transition active:scale-95 ${
-              isLight ? 'hover:bg-slate-100 text-slate-600' : 'hover:bg-slate-800 text-slate-400'
+            aria-label={isId ? 'Bulan Sebelumnya' : 'Previous Month'}
+            className={`p-1 rounded transition active:scale-95 qalam-compact-touch ${
+              isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-slate-800 text-slate-300'
             }`}
           >
-            <ChevronLeft className="w-3.5 h-3.5" />
+            <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
 
           <button
             type="button"
             onClick={handleNextMonth}
             title={isId ? 'Bulan Berikutnya' : 'Next Month'}
-            className={`p-1 rounded transition active:scale-95 ${
-              isLight ? 'hover:bg-slate-100 text-slate-600' : 'hover:bg-slate-800 text-slate-400'
+            aria-label={isId ? 'Bulan Berikutnya' : 'Next Month'}
+            className={`p-1 rounded transition active:scale-95 qalam-compact-touch ${
+              isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-slate-800 text-slate-300'
             }`}
           >
-            <ChevronRight className="w-3.5 h-3.5" />
+            <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
 
       {/* Weekday Labels */}
-      <div className="grid grid-cols-7 gap-1 text-center mb-1">
+      <div className="grid grid-cols-7 gap-1 text-center mb-1" aria-hidden="true">
         {dayHeaders.map((dh, idx) => (
           <div
             key={idx}
             className={`text-[10px] font-semibold tracking-wider ${
               idx === 0 || idx === 6
-                ? 'text-rose-400/80'
+                ? isLight ? 'text-rose-700' : 'text-rose-400'
                 : isLight
-                ? 'text-slate-400'
-                : 'text-slate-500'
+                ? 'text-slate-600'
+                : 'text-slate-400'
             }`}
           >
             {dh}
@@ -228,7 +231,7 @@ export const MiniCalendar: React.FC<MiniCalendarProps> = ({
       </div>
 
       {/* Days Grid */}
-      <div className="grid grid-cols-7 gap-1">
+      <div className="grid grid-cols-7 gap-1" role="grid" aria-label={`${monthNames[currentMonth]} ${currentYear}`}>
         {calendarDays.map((cd) => {
           let dayClasses = 'relative flex flex-col items-center justify-center rounded-lg text-xs transition cursor-pointer ';
           dayClasses += compact ? 'h-7 w-full ' : 'h-8 w-full ';
@@ -237,21 +240,29 @@ export const MiniCalendar: React.FC<MiniCalendarProps> = ({
             dayClasses += 'bg-blue-600 text-white font-bold shadow-xs ';
           } else if (cd.isToday) {
             dayClasses += isLight
-              ? 'bg-blue-50 text-blue-600 border border-blue-400 font-bold '
+              ? 'bg-blue-50 text-blue-700 border border-blue-400 font-bold '
               : 'bg-blue-950/40 text-blue-300 border border-blue-600/60 font-bold ';
           } else if (!cd.isCurrentMonth) {
-            dayClasses += isLight ? 'text-slate-300 hover:bg-slate-50 ' : 'text-slate-600 hover:bg-slate-800/40 ';
+            dayClasses += isLight ? 'text-slate-500 hover:bg-slate-50 ' : 'text-slate-400 hover:bg-slate-800/40 ';
           } else {
             dayClasses += isLight
-              ? 'text-slate-700 hover:bg-slate-100 font-medium '
-              : 'text-slate-300 hover:bg-slate-800 font-medium ';
+              ? 'text-slate-800 hover:bg-slate-100 font-medium '
+              : 'text-slate-200 hover:bg-slate-800 font-medium ';
           }
+
+          const dayAriaLabel = cd.hasNote
+            ? isId
+              ? `${cd.dateStr} — Ada catatan harian`
+              : `${cd.dateStr} — Daily note exists`
+            : cd.dateStr;
 
           return (
             <button
               key={cd.dateStr}
               type="button"
               onClick={() => onSelectDate(cd.dateStr)}
+              aria-label={dayAriaLabel}
+              aria-pressed={cd.isSelected}
               title={
                 cd.hasNote
                   ? isId
@@ -267,6 +278,7 @@ export const MiniCalendar: React.FC<MiniCalendarProps> = ({
               {/* Daily Note Indicator Dot */}
               {cd.hasNote && (
                 <span
+                  aria-hidden="true"
                   className={`w-1 h-1 rounded-full absolute bottom-1 ${
                     cd.isSelected
                       ? 'bg-white'
@@ -284,10 +296,10 @@ export const MiniCalendar: React.FC<MiniCalendarProps> = ({
       {/* Footer Helper */}
       <div className="mt-2.5 pt-2 border-t border-slate-700/20 flex items-center justify-between text-[10px]">
         <span className="flex items-center gap-1 text-slate-400">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" aria-hidden="true" />
           <span>{isId ? 'Ada Catatan Harian' : 'Daily Note Exists'}</span>
         </span>
-        <span className="text-slate-500 font-mono">
+        <span className="text-slate-400 font-mono">
           {dailyNotesDateMap.size} {isId ? 'jurnal' : 'notes'}
         </span>
       </div>

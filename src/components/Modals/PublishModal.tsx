@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useId, useState, useMemo } from 'react';
 import {
   Globe,
   X,
@@ -14,9 +14,6 @@ import {
   AlertTriangle,
   Calendar,
   Kanban,
-  Zap,
-  FileSpreadsheet,
-  Server,
   CopySlash,
   Lock,
   ShieldCheck,
@@ -30,6 +27,8 @@ import { encryptWithPassword } from '../../services/crypto';
 import { markdownToHtml, wrapTablesWithScrollContainer, sanitizeHtml } from '../../utils/markdown';
 import { getNoteDirection } from '../../utils/rtl';
 import { calculateKanbanStats, markdownToKanbanData, kanbanDataToHtml } from '../../utils/kanbanSerializer';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface PublishModalProps {
   note: Note;
@@ -82,6 +81,14 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   const [statusIsError, setStatusIsError] = useState(false);
 
   const isId = language === 'id';
+  const t = getT(language);
+  const headingId = useId();
+  const endpointUrlId = useId();
+  const publishTokenId = useId();
+  const authorId = useId();
+  const pwdId = useId();
+  const confirmPwdId = useId();
+  const modalRef = useFocusTrap<HTMLDivElement>(true, onClose);
   const isLight =
     theme === 'qalam-light' ||
     theme === 'light' ||
@@ -279,6 +286,10 @@ export const PublishModal: React.FC<PublishModalProps> = ({
       }`}
     >
       <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
         className={`w-full max-w-2xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[94vh] sm:max-h-[90vh] transition-colors ${
           isLight
             ? 'bg-white border-slate-300 text-slate-800'
@@ -295,17 +306,18 @@ export const PublishModal: React.FC<PublishModalProps> = ({
         >
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div
+              aria-hidden="true"
               className={`p-2 rounded-xl shrink-0 ${
                 isLight ? 'bg-blue-100 text-blue-600' : 'bg-blue-500/15 text-blue-400'
               }`}
             >
-              <Globe className="w-4 h-4 sm:w-5 sm:h-5" />
+              <Globe className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h3 className={`text-sm sm:text-base font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              <h3 id={headingId} className={`text-sm sm:text-base font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 {isId ? 'Publikasikan Catatan ke Web' : 'Publish Note to Web'}
               </h3>
-              <p className={`text-[11px] sm:text-xs truncate ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              <p className={`text-[11px] sm:text-xs truncate ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                 {isId
                   ? 'Publikasi Web Mandiri • Google Sheets, Cloudflare, atau Server Mandiri'
                   : 'Multi-Backend Web Publishing • Google Sheets, Cloudflare, or Custom Server'}
@@ -313,25 +325,31 @@ export const PublishModal: React.FC<PublishModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            aria-label="Tutup"
+            aria-label={t.close}
             className={`p-2 rounded-lg transition min-h-[38px] min-w-[38px] flex items-center justify-center shrink-0 ${
               isLight
-                ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/80'
-                : 'text-slate-400 hover:text-white hover:bg-slate-700/80'
+                ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/80'
+                : 'text-slate-300 hover:text-white hover:bg-slate-700/80'
             }`}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         {/* Tabs: Details / Web Preview */}
         <div
+          role="tablist"
+          aria-label={isId ? 'Bagian publikasi' : 'Publish sections'}
           className={`flex items-center border-b px-4 sm:px-6 shrink-0 text-xs sm:text-sm font-medium gap-2 sm:gap-4 overflow-x-auto custom-scrollbar ${
             isLight ? 'bg-slate-100/70 border-slate-200' : 'bg-[#182234] border-slate-700/80'
           }`}
         >
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'details'}
             onClick={() => setActiveTab('details')}
             className={`py-2.5 sm:py-3 border-b-2 font-semibold transition shrink-0 ${
               activeTab === 'details'
@@ -339,13 +357,16 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   ? 'border-blue-600 text-blue-600'
                   : 'border-blue-500 text-blue-400'
                 : isLight
-                ? 'border-transparent text-slate-500 hover:text-slate-900'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
+                ? 'border-transparent text-slate-600 hover:text-slate-900'
+                : 'border-transparent text-slate-300 hover:text-slate-100'
             }`}
           >
             {isId ? 'Pengaturan Publikasi' : 'Publish Settings'}
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'preview'}
             onClick={() => setActiveTab('preview')}
             className={`py-2.5 sm:py-3 border-b-2 font-semibold transition flex items-center gap-1.5 shrink-0 ${
               activeTab === 'preview'
@@ -353,11 +374,11 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   ? 'border-blue-600 text-blue-600'
                   : 'border-blue-500 text-blue-400'
                 : isLight
-                ? 'border-transparent text-slate-500 hover:text-slate-900'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
+                ? 'border-transparent text-slate-600 hover:text-slate-900'
+                : 'border-transparent text-slate-300 hover:text-slate-100'
             }`}
           >
-            <Eye className="w-3.5 h-3.5" />
+            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{isId ? 'Pratinjau Pembaca' : 'Reader Preview'}</span>
           </button>
         </div>
@@ -441,6 +462,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                         type="text"
                         readOnly
                         value={publicUrl}
+                        aria-label={isId ? 'Tautan publik catatan' : 'Note public URL'}
                         className={`w-full text-xs font-mono px-3 py-2 rounded-lg border outline-none select-all truncate ${
                           isLight
                             ? 'bg-white text-slate-900 border-emerald-300 focus:border-emerald-500'
@@ -454,13 +476,14 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                         onClick={handleCopy}
                         className="flex-1 sm:flex-none px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs transition active:scale-95 min-h-[38px] whitespace-nowrap shrink-0 border border-blue-700/40"
                       >
-                        {copied ? <Check className="w-3.5 h-3.5 shrink-0 text-emerald-200" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
+                        {copied ? <Check className="w-3.5 h-3.5 shrink-0 text-emerald-200" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
                         <span className="whitespace-nowrap">{copied ? (isId ? 'Tersalin' : 'Copied') : isId ? 'Salin URL' : 'Copy URL'}</span>
                       </button>
                       <a
                         href={publicUrl}
                         target="_blank"
                         rel="noopener noreferrer"
+                        aria-label={isId ? 'Buka tautan publik' : 'Open public link'}
                         className={`p-2 rounded-lg transition active:scale-95 flex items-center justify-center min-h-[38px] min-w-[38px] shrink-0 ${
                           isLight
                             ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300'
@@ -468,7 +491,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                         }`}
                         title={isId ? 'Buka tautan publik' : 'Open public link'}
                       >
-                        <ExternalLink className="w-4 h-4 shrink-0" />
+                        <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
                       </a>
                     </div>
                   </div>
@@ -523,7 +546,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                       <>
                         <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
                           <div className="flex items-center gap-1.5">
-                            <label className={`font-semibold text-xs sm:text-sm ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
+                            <label htmlFor={endpointUrlId} className={`font-semibold text-xs sm:text-sm ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
                               {isId ? 'URL Endpoint Publikasi:' : 'Publishing Endpoint URL:'}
                             </label>
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">
@@ -537,11 +560,12 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                               isLight ? 'text-blue-600 hover:text-blue-700' : 'text-blue-400 hover:text-blue-300'
                             }`}
                           >
-                            <FileCode className="w-3.5 h-3.5" />
+                            <FileCode className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{isId ? 'Panduan Setup & Skrip' : 'Setup Guide & Script'}</span>
                           </button>
                         </div>
                         <input
+                          id={endpointUrlId}
                           type="url"
                           value={gasUrl}
                           onChange={(e) => {
@@ -559,11 +583,11 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                           }
                           className={`w-full text-xs sm:text-sm px-3 py-2 rounded-lg border font-mono outline-none transition ${
                             isLight
-                              ? 'bg-white text-slate-900 border-slate-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 placeholder-slate-400'
-                              : 'bg-slate-900 text-slate-200 border-slate-700 focus:border-blue-500 placeholder-slate-500'
+                              ? 'bg-white text-slate-900 border-slate-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 placeholder-slate-500'
+                              : 'bg-slate-900 text-slate-200 border-slate-700 focus:border-blue-500 placeholder-slate-400'
                           }`}
                         />
-                        <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                        <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                           {isId
                             ? 'Mendukung Google Apps Script, Cloudflare Worker (KV), atau Server Mandiri. Kosongkan untuk mode pratinjau lokal.'
                             : 'Supports Google Apps Script, Cloudflare Worker (KV), or Self-Hosted Server. Leave blank for local preview.'}
@@ -577,8 +601,8 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                 {gasUrl.trim() !== '' && (
                   <div>
                     <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
-                      <label className={`font-semibold text-xs sm:text-sm flex items-center gap-1.5 ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
-                        <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <label htmlFor={publishTokenId} className={`font-semibold text-xs sm:text-sm flex items-center gap-1.5 ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
+                        <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
                         <span>{isId ? 'Token Publikasi (Rahasia Tulis/Hapus):' : 'Publishing Token (Write/Delete Secret):'}</span>
                       </label>
                       <span className={`text-[10px] font-mono ${publishToken.trim() ? 'text-emerald-500' : 'text-amber-500 font-semibold'}`}>
@@ -587,6 +611,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     </div>
                     <div className="relative">
                       <input
+                        id={publishTokenId}
                         type={showPublishToken ? 'text' : 'password'}
                         value={publishToken}
                         onChange={(e) => {
@@ -607,12 +632,13 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowPublishToken((v) => !v)}
-                        aria-label={showPublishToken ? 'Hide token' : 'Show token'}
+                        aria-pressed={showPublishToken}
+                        aria-label={showPublishToken ? (isId ? 'Sembunyikan token' : 'Hide token') : (isId ? 'Tampilkan token' : 'Show token')}
                         className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded ${
-                          isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-slate-200'
+                          isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-300 hover:text-white'
                         }`}
                       >
-                        {showPublishToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        {showPublishToken ? <EyeOff className="w-3.5 h-3.5" aria-hidden="true" /> : <Eye className="w-3.5 h-3.5" aria-hidden="true" />}
                       </button>
                     </div>
                     {!publishToken.trim() ? (
@@ -621,7 +647,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                           ? 'bg-amber-50 border-amber-300 text-amber-900'
                           : 'bg-amber-950/40 border-amber-700/60 text-amber-300'
                       }`}>
-                        <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" />
+                        <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" aria-hidden="true" />
                         <span>
                           {isId
                             ? 'Peringatan: Token Publikasi belum diisi. Silakan isi token di atas (atau di Pengaturan) sebelum menerbitkan agar tidak ditolak backend (401 Unauthorized). Token tidak dimasukkan ke link publik.'
@@ -629,7 +655,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                         </span>
                       </div>
                     ) : (
-                      <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                      <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                         {isId
                           ? 'Disimpan hanya di pengaturan lokal dan tidak pernah dimasukkan ke link publik (?k=...).'
                           : 'Stored locally only and never included in public links (?k=...).'}
@@ -639,18 +665,19 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                 )}
 
                 <div>
-                  <label className={`block font-semibold text-xs sm:text-sm mb-1.5 ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
+                  <label htmlFor={authorId} className={`block font-semibold text-xs sm:text-sm mb-1.5 ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
                     {isId ? 'Nama Penulis / Pembuat:' : 'Author Name:'}
                   </label>
                   <input
+                    id={authorId}
                     type="text"
                     value={authorName}
                     onChange={(e) => setAuthorName(e.target.value)}
                     placeholder={isId ? 'Contoh: Nama Anda atau Pengguna Qalam Note' : 'e.g. Your Name or Qalam User'}
                     className={`w-full text-xs sm:text-sm px-3 py-2 rounded-lg border outline-none transition ${
                       isLight
-                        ? 'bg-white text-slate-900 border-slate-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 placeholder-slate-400'
-                        : 'bg-slate-900 text-slate-200 border-slate-700 focus:border-blue-500 placeholder-slate-500'
+                        ? 'bg-white text-slate-900 border-slate-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 placeholder-slate-500'
+                        : 'bg-slate-900 text-slate-200 border-slate-700 focus:border-blue-500 placeholder-slate-400'
                     }`}
                   />
                   <label className="flex items-center gap-1.5 mt-1.5 cursor-pointer select-none text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
@@ -666,28 +693,36 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
                 {/* Auto Update to Web toggle */}
                 <div className="pt-1">
-                  <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <div className="flex items-start gap-2.5">
                     <input
+                      id={`${endpointUrlId}-auto-update`}
                       type="checkbox"
                       checked={autoUpdateOnEdit}
+                      aria-describedby={`${endpointUrlId}-auto-update-desc`}
                       onChange={(e) => {
                         const newVal = e.target.checked;
                         setAutoUpdateOnEdit(newVal);
                         onUpdateGASConfig({ auto_update_on_edit: newVal });
                       }}
-                      className="w-4 h-4 rounded border-slate-600 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      className="mt-0.5 w-4 h-4 rounded border-slate-600 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
                     />
                     <div className="text-xs">
-                      <span className={`font-semibold ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
+                      <label
+                        htmlFor={`${endpointUrlId}-auto-update`}
+                        className={`font-semibold cursor-pointer select-none ${isLight ? 'text-slate-800' : 'text-slate-200'}`}
+                      >
                         {isId ? 'Perbarui Otomatis saat Catatan Diedit' : 'Auto-update to web when edited'}
-                      </span>
-                      <span className={`block text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                      </label>
+                      <p
+                        id={`${endpointUrlId}-auto-update-desc`}
+                        className={`text-[11px] ${isLight ? 'text-slate-600' : 'text-slate-300'}`}
+                      >
                         {isId
                           ? 'Perubahan teks atau daftar tugas langsung dikirim ke web secara otomatis di latar belakang.'
                           : 'Edits to text and tasks automatically sync to the public web in the background.'}
-                      </span>
+                      </p>
                     </div>
-                  </label>
+                  </div>
                 </div>
 
                 {/* Anti Copy-Paste Protection Card */}
@@ -775,10 +810,11 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   {enablePassword && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 pl-6">
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                        <label htmlFor={pwdId} className={`block text-[11px] font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                           {isId ? 'Kata Sandi Pembuka:' : 'Access Password:'}
                         </label>
                         <input
+                          id={pwdId}
                           type="password"
                           value={password}
                           onChange={(e) => {
@@ -794,10 +830,11 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                        <label htmlFor={confirmPwdId} className={`block text-[11px] font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                           {isId ? 'Konfirmasi Kata Sandi:' : 'Confirm Password:'}
                         </label>
                         <input
+                          id={confirmPwdId}
                           type="password"
                           value={confirmPassword}
                           onChange={(e) => {
@@ -813,8 +850,8 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                         />
                       </div>
                       {passwordError && (
-                        <div className="sm:col-span-2 text-rose-500 text-[11px] font-medium flex items-center gap-1">
-                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <div role="alert" className="sm:col-span-2 text-rose-500 text-[11px] font-medium flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>{passwordError}</span>
                         </div>
                       )}
@@ -833,7 +870,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   }`}
                 >
                   <div className="flex items-center gap-2 font-bold text-xs sm:text-sm">
-                    <AlertTriangle className={`w-4 h-4 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
+                    <AlertTriangle className={`w-4 h-4 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} aria-hidden="true" />
                     <span>{isId ? 'Cabut publikasi catatan ini?' : 'Unpublish this note?'}</span>
                   </div>
                   <p className={`text-[11px] sm:text-xs leading-relaxed ${isLight ? 'text-amber-900/90' : 'text-amber-300/90'}`}>
@@ -866,6 +903,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
               {statusMessage && (
                 <div
+                  role={statusIsError ? 'alert' : 'status'}
                   className={`p-3 rounded-xl border text-xs sm:text-sm flex items-center gap-2.5 transition-colors ${
                     statusIsError
                       ? isLight
@@ -877,9 +915,9 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   }`}
                 >
                   {statusIsError ? (
-                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" />
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" aria-hidden="true" />
                   ) : (
-                    <AlertCircle className="w-4 h-4 shrink-0 text-blue-500" />
+                    <AlertCircle className="w-4 h-4 shrink-0 text-blue-500" aria-hidden="true" />
                   )}
                   <span>{statusMessage}</span>
                 </div>

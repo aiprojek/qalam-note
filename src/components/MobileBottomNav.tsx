@@ -6,6 +6,7 @@ import {
   Settings,
 } from 'lucide-react';
 import type { AppLanguage } from '../types';
+import { getT } from '../utils/i18n';
 
 interface MobileBottomNavProps {
   activeView: 'sidebar' | 'notes' | 'editor';
@@ -23,20 +24,25 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   language = 'id',
 }) => {
   const isId = language === 'id';
+  const t = getT(language);
 
   return (
-    <nav className="flex items-center justify-around h-[52px] bg-[#141b27] border-t border-slate-800 text-xs select-none shrink-0 z-30 px-2 shadow-lg">
+    <nav
+      aria-label={t.mobile_nav}
+      className="flex items-center justify-around h-[52px] bg-[#141b27] border-t border-slate-800 text-xs select-none shrink-0 z-30 px-2 shadow-lg"
+    >
       {/* 1. Folders */}
       <button
         type="button"
         onClick={() => onSelectView('sidebar')}
+        aria-current={activeView === 'sidebar' ? 'page' : undefined}
         className={`flex flex-col items-center justify-center flex-1 h-full min-h-[44px] py-1 transition-colors active:scale-95 ${
           activeView === 'sidebar'
             ? 'text-blue-400 font-semibold'
-            : 'text-slate-400 hover:text-slate-200'
+            : 'text-slate-300 hover:text-white'
         }`}
       >
-        <FolderTree className={`w-5 h-5 ${activeView === 'sidebar' ? 'stroke-[2.2]' : 'stroke-[1.8]'}`} />
+        <FolderTree aria-hidden="true" className={`w-5 h-5 ${activeView === 'sidebar' ? 'stroke-[2.2]' : 'stroke-[1.8]'}`} />
         <span className="text-[10px] mt-0.5 tracking-tight font-medium">
           {isId ? 'Folder' : 'Folders'}
         </span>
@@ -46,14 +52,15 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       <button
         type="button"
         onClick={() => onSelectView('notes')}
+        aria-current={activeView === 'notes' ? 'page' : undefined}
         className={`flex flex-col items-center justify-center flex-1 h-full min-h-[44px] py-1 transition-colors active:scale-95 relative ${
           activeView === 'notes'
             ? 'text-blue-400 font-semibold'
-            : 'text-slate-400 hover:text-slate-200'
+            : 'text-slate-300 hover:text-white'
         }`}
       >
         <div className="relative">
-          <FileText className={`w-5 h-5 ${activeView === 'notes' ? 'stroke-[2.2]' : 'stroke-[1.8]'}`} />
+          <FileText aria-hidden="true" className={`w-5 h-5 ${activeView === 'notes' ? 'stroke-[2.2]' : 'stroke-[1.8]'}`} />
           {notesCount > 0 && (
             <span className="absolute -top-1 -right-2.5 px-1 py-0.2 min-w-[14px] text-[9px] font-bold bg-blue-600 text-white rounded-full text-center leading-tight">
               {notesCount > 99 ? '99+' : notesCount}
@@ -69,15 +76,16 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       <button
         type="button"
         onClick={() => onSelectView('editor')}
+        aria-current={activeView === 'editor' ? 'page' : undefined}
         className={`flex flex-col items-center justify-center flex-1 h-full min-h-[44px] py-1 transition-colors active:scale-95 ${
           activeView === 'editor'
             ? 'text-blue-400 font-semibold'
-            : 'text-slate-400 hover:text-slate-200'
+            : 'text-slate-300 hover:text-white'
         }`}
       >
-        <PenLine className={`w-5 h-5 ${activeView === 'editor' ? 'stroke-[2.2]' : 'stroke-[1.8]'}`} />
+        <PenLine aria-hidden="true" className={`w-5 h-5 ${activeView === 'editor' ? 'stroke-[2.2]' : 'stroke-[1.8]'}`} />
         <span className="text-[10px] mt-0.5 tracking-tight font-medium">
-          {isId ? 'Editor' : 'Editor'}
+          Editor
         </span>
       </button>
 
@@ -85,9 +93,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       <button
         type="button"
         onClick={onOpenSettings}
-        className="flex flex-col items-center justify-center flex-1 h-full min-h-[44px] py-1 text-slate-400 hover:text-slate-200 transition-colors active:scale-95"
+        className="flex flex-col items-center justify-center flex-1 h-full min-h-[44px] py-1 text-slate-300 hover:text-white transition-colors active:scale-95"
       >
-        <Settings className="w-5 h-5 stroke-[1.8]" />
+        <Settings aria-hidden="true" className="w-5 h-5 stroke-[1.8]" />
         <span className="text-[10px] mt-0.5 tracking-tight font-medium">
           {isId ? 'Setelan' : 'Settings'}
         </span>

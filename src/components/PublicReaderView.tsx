@@ -122,8 +122,13 @@ export const PublicReaderView: React.FC<PublicReaderViewProps> = ({
     kanban_data?: KanbanBoardData;
   } | null>(null);
 
+  const passwordInputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     setIsUnlocked(!isEncryptedNote);
+    if (isEncryptedNote) {
+      requestAnimationFrame(() => passwordInputRef.current?.focus());
+    }
   }, [isEncryptedNote]);
 
   const handleUnlockPassword = async (e?: React.FormEvent) => {
@@ -502,31 +507,32 @@ export const PublicReaderView: React.FC<PublicReaderViewProps> = ({
           }`}
         >
           <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center shadow-inner">
-            <Lock className="w-7 h-7" />
+            <Lock className="w-7 h-7" aria-hidden="true" />
           </div>
 
           <div>
             <h2 className={`text-lg font-bold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
               {title}
             </h2>
-            <p className={`text-xs mt-1 ${isLight ? 'text-slate-500' : 'text-slate-300'}`}>
+            <p className={`text-xs mt-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
               Catatan ini dilindungi kata sandi dengan enkripsi ujung-ke-ujung (Zero-Knowledge AES-GCM 256).
             </p>
           </div>
 
           <form onSubmit={handleUnlockPassword} className="space-y-3.5 text-left">
             <div>
-              <label className={`block text-xs font-semibold mb-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+              <label htmlFor="reader-unlock-password" className={`block text-xs font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                 Masukkan Kata Sandi Pembuka:
               </label>
               <div className="relative">
-                <KeyRound className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <KeyRound className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                 <input
+                  id="reader-unlock-password"
+                  ref={passwordInputRef}
                   type="password"
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
                   placeholder="••••••••"
-                  autoFocus
                   className={`w-full pl-9 pr-3 py-2 rounded-xl border text-xs focus:ring-1 focus:ring-amber-500 focus:outline-hidden ${
                     isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#0f172a] border-slate-700 text-white'
                   }`}
@@ -535,8 +541,8 @@ export const PublicReaderView: React.FC<PublicReaderViewProps> = ({
             </div>
 
             {passwordError && (
-              <p className="text-xs text-rose-400 flex items-center gap-1">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <p role="alert" className="text-xs text-rose-400 flex items-center gap-1">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{passwordError}</span>
               </p>
             )}
@@ -550,7 +556,7 @@ export const PublicReaderView: React.FC<PublicReaderViewProps> = ({
                 <span>Mendekripsi Catatan...</span>
               ) : (
                 <>
-                  <ShieldCheck className="w-4 h-4" />
+                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                   <span>Buka Akses Catatan</span>
                 </>
               )}
@@ -559,8 +565,9 @@ export const PublicReaderView: React.FC<PublicReaderViewProps> = ({
 
           <div className={`pt-2 border-t ${isLight ? 'border-slate-200' : 'border-slate-700/80'}`}>
             <button
+              type="button"
               onClick={onBackToApp}
-              className={`text-xs hover:underline cursor-pointer ${isLight ? 'text-slate-500' : 'text-slate-400 hover:text-white'}`}
+              className={`text-xs hover:underline cursor-pointer ${isLight ? 'text-slate-600' : 'text-slate-300 hover:text-white'}`}
             >
               ← Kembali ke Aplikasi Qalam
             </button>
@@ -622,23 +629,29 @@ export const PublicReaderView: React.FC<PublicReaderViewProps> = ({
           {/* Theme switcher */}
           <div className="flex items-center bg-slate-800 rounded-lg p-0.5 border border-slate-700 text-xs">
             <button
+              type="button"
               onClick={() => setTheme('light')}
+              aria-pressed={isLight}
+              aria-label="Light Mode"
               className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition ${
-                isLight ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'
+                isLight ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-300 hover:text-white'
               }`}
               title="Light Mode"
             >
-              <Sun className="w-3 h-3" />
+              <Sun className="w-3 h-3" aria-hidden="true" />
               <span className="hidden sm:inline">Light</span>
             </button>
             <button
+              type="button"
               onClick={() => setTheme('dark')}
+              aria-pressed={!isLight}
+              aria-label="Dark Mode"
               className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition ${
-                !isLight ? 'bg-blue-600 text-white font-bold' : 'text-slate-400 hover:text-white'
+                !isLight ? 'bg-blue-600 text-white font-bold' : 'text-slate-300 hover:text-white'
               }`}
               title="Dark Mode"
             >
-              <Moon className="w-3 h-3" />
+              <Moon className="w-3 h-3" aria-hidden="true" />
               <span className="hidden sm:inline">Dark</span>
             </button>
           </div>
@@ -646,23 +659,27 @@ export const PublicReaderView: React.FC<PublicReaderViewProps> = ({
           {/* Direction switcher: LTR / RTL */}
           <div className="flex items-center bg-slate-800 rounded-lg p-0.5 border border-slate-700 text-xs">
             <button
+              type="button"
               onClick={() => setIsRtl(false)}
+              aria-pressed={!isRtl}
               className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold transition ${
-                !isRtl ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-400 hover:text-white'
+                !isRtl ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
               }`}
               title="Left-to-Right (LTR)"
             >
-              <AlignLeft className="w-3 h-3" />
+              <AlignLeft className="w-3 h-3" aria-hidden="true" />
               <span>LTR</span>
             </button>
             <button
+              type="button"
               onClick={() => setIsRtl(true)}
+              aria-pressed={isRtl}
               className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold transition ${
-                isRtl ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-400 hover:text-white'
+                isRtl ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
               }`}
               title="Right-to-Left (RTL)"
             >
-              <AlignRight className="w-3 h-3" />
+              <AlignRight className="w-3 h-3" aria-hidden="true" />
               <span>RTL</span>
             </button>
           </div>
@@ -673,17 +690,18 @@ export const PublicReaderView: React.FC<PublicReaderViewProps> = ({
               className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[11px] font-semibold"
               title="Penyalinan konten dinonaktifkan oleh penulis"
             >
-              <CopySlash className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <CopySlash className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
               <span>Anti-Salin</span>
             </div>
           )}
 
           {/* Share button */}
           <button
+            type="button"
             onClick={handleCopyLink}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 active:scale-95 text-xs text-white font-semibold transition shadow-xs"
           >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-200" /> : <Share2 className="w-3.5 h-3.5" />}
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-200" aria-hidden="true" /> : <Share2 className="w-3.5 h-3.5" aria-hidden="true" />}
             <span className="hidden sm:inline">{copied ? 'Tersalin!' : 'Bagikan Link'}</span>
             <span className="sm:hidden">{copied ? 'Tersalin' : 'Bagikan'}</span>
           </button>
@@ -848,16 +866,17 @@ export const PublicReaderView: React.FC<PublicReaderViewProps> = ({
 
                   {/* Search deliverables input */}
                   <div className="relative min-w-[200px] sm:w-64">
-                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                     <input
                       type="text"
                       value={kanbanSearch}
                       onChange={(e) => setKanbanSearch(e.target.value)}
+                      aria-label="Cari tugas atau deliverable"
                       placeholder="Cari tugas / deliverable..."
                       className={`w-full pl-8 pr-3 py-1.5 rounded-lg text-xs transition border focus:outline-hidden focus:ring-1 focus:ring-indigo-500 ${
                         isLight
-                          ? 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
-                          : 'bg-[#0f1624] border-slate-700 text-slate-200 placeholder-slate-500'
+                          ? 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-500'
+                          : 'bg-[#0f1624] border-slate-700 text-slate-200 placeholder-slate-400'
                       }`}
                     />
                   </div>
@@ -1159,8 +1178,8 @@ export const PublicReaderView: React.FC<PublicReaderViewProps> = ({
 
       {/* Anti copy-paste floating alert toast */}
       {copyBlockedNotice && (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900/95 text-white border border-rose-500/40 shadow-2xl backdrop-blur-md animate-fade-in text-xs font-semibold select-none">
-          <CopySlash className="w-4 h-4 text-rose-400 shrink-0" />
+        <div role="status" aria-live="polite" className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900/95 text-white border border-rose-500/40 shadow-2xl backdrop-blur-md animate-fade-in text-xs font-semibold select-none">
+          <CopySlash className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
           <span>Konten dilindungi oleh penulis. Penyalinan teks dinonaktifkan.</span>
         </div>
       )}

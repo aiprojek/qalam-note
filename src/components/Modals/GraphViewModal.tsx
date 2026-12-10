@@ -2,6 +2,8 @@ import React, { useRef, useEffect, useState, useMemo } from 'react';
 import { X, ZoomIn, ZoomOut, RotateCcw, Share2, Search, FileText } from 'lucide-react';
 import type { Note, Folder, AppLanguage } from '../../types';
 import { extractWikiLinks, normalizeTitle, cleanTitleKey, resolveAllGraphLinks } from '../../utils/wikilinks';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface GraphNode {
   id: string;
@@ -52,6 +54,8 @@ export const GraphViewModal: React.FC<GraphViewModalProps> = ({
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [hoveredNode, setHoveredNode] = useState<GraphNode | null>(null);
   const isId = language === 'id';
+  const t = getT(language);
+  const modalRef = useFocusTrap<HTMLDivElement>(isOpen, onClose);
   const isLight =
     theme === 'qalam-light' ||
     theme === 'light' ||
@@ -409,13 +413,15 @@ export const GraphViewModal: React.FC<GraphViewModalProps> = ({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
       className={`fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 backdrop-blur-xs select-none animate-in fade-in duration-150 ${
         isLight ? 'bg-slate-900/40' : 'bg-black/80'
       }`}
     >
       <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="graph-view-modal-title"
         className={`w-full h-full sm:h-[88vh] sm:max-w-5xl sm:rounded-2xl rounded-none shadow-2xl overflow-hidden flex flex-col transition-colors ${
           isLight
             ? 'bg-white border-0 sm:border border-slate-200 text-slate-900'
@@ -429,28 +435,29 @@ export const GraphViewModal: React.FC<GraphViewModalProps> = ({
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <Share2 className="w-4 h-4 text-blue-500 shrink-0" />
+            <Share2 className="w-4 h-4 text-blue-500 shrink-0" aria-hidden="true" />
             <div className="min-w-0 flex items-baseline gap-2">
-              <h3 className={`text-sm font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              <h3 id="graph-view-modal-title" className={`text-sm font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 {isId ? 'Grafik Pengetahuan' : 'Knowledge Graph'}
               </h3>
-              <span className={`text-xs select-none ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              <span className={`text-xs select-none ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                 · {nodes.length} {isId ? 'catatan' : 'notes'} · {links.length} {isId ? 'tautan' : 'links'}
               </span>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            aria-label={isId ? 'Tutup' : 'Close'}
+            aria-label={t.close}
             title={isId ? 'Tutup (Esc)' : 'Close (Esc)'}
             className={`p-1.5 rounded-lg transition active:scale-95 ${
               isLight
-                ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -464,6 +471,12 @@ export const GraphViewModal: React.FC<GraphViewModalProps> = ({
           {/* Canvas with Full Mouse, Touch, and Wheel Interactions */}
           <canvas
             ref={canvasRef}
+            role="img"
+            aria-label={
+              isId
+                ? `Grafik pengetahuan interaktif dengan ${nodes.length} catatan dan ${links.length} tautan`
+                : `Interactive knowledge graph with ${nodes.length} notes and ${links.length} links`
+            }
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
@@ -499,17 +512,23 @@ export const GraphViewModal: React.FC<GraphViewModalProps> = ({
                 : 'bg-[#131b2e]/90 border-slate-700 text-white'
             }`}
           >
-            <Search className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-slate-500' : 'text-slate-400'}`} />
+            <Search className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-slate-500' : 'text-slate-400'}`} aria-hidden="true" />
             <input
               type="text"
               value={searchFilter}
               onChange={(e) => setSearchFilter(e.target.value)}
+              aria-label={isId ? 'Cari simpul catatan' : 'Filter graph nodes'}
               placeholder={isId ? 'Cari simpul catatan...' : 'Filter graph nodes...'}
-              className={`bg-transparent text-xs outline-none w-full ${isLight ? 'text-slate-900 placeholder:text-slate-400' : 'text-white placeholder:text-slate-500'}`}
+              className={`bg-transparent text-xs outline-none w-full ${isLight ? 'text-slate-900 placeholder:text-slate-500' : 'text-white placeholder:text-slate-400'}`}
             />
             {searchFilter && (
-              <button onClick={() => setSearchFilter('')} className={`${isLight ? 'text-slate-400 hover:text-slate-800' : 'text-slate-400 hover:text-white'}`}>
-                <X className="w-3 h-3" />
+              <button
+                type="button"
+                onClick={() => setSearchFilter('')}
+                aria-label={t.clear_search}
+                className={`${isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-white'}`}
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -523,34 +542,40 @@ export const GraphViewModal: React.FC<GraphViewModalProps> = ({
             }`}
           >
             <button
+              type="button"
               onClick={() => setZoom((z) => Math.min(2.5, z + 0.2))}
+              aria-label={isId ? 'Perbesar grafik' : 'Zoom in graph'}
               title="Zoom In"
               className={`p-1.5 rounded-lg transition ${
                 isLight ? 'text-slate-700 hover:text-black hover:bg-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'
               }`}
             >
-              <ZoomIn className="w-4 h-4" />
+              <ZoomIn className="w-4 h-4" aria-hidden="true" />
             </button>
             <button
+              type="button"
               onClick={() => setZoom((z) => Math.max(0.4, z - 0.2))}
+              aria-label={isId ? 'Perkecil grafik' : 'Zoom out graph'}
               title="Zoom Out"
               className={`p-1.5 rounded-lg transition ${
                 isLight ? 'text-slate-700 hover:text-black hover:bg-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'
               }`}
             >
-              <ZoomOut className="w-4 h-4" />
+              <ZoomOut className="w-4 h-4" aria-hidden="true" />
             </button>
             <button
+              type="button"
               onClick={() => {
                 setZoom(1);
                 setPan({ x: 0, y: 0 });
               }}
+              aria-label={isId ? 'Atur ulang tampilan grafik' : 'Reset graph view'}
               title={isId ? 'Atur Ulang Tampilan' : 'Reset View'}
               className={`p-1.5 rounded-lg transition ${
                 isLight ? 'text-slate-700 hover:text-black hover:bg-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'
               }`}
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 

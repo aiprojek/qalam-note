@@ -681,9 +681,10 @@ export default function App() {
     };
   }, [vaultUnlocked, settings.e2ee.enabled, settings.e2ee.auto_lock_minutes, settings.language]);
 
-  // Synchronize document root theme and light/dark mode classes for accessibility and Tailwind
+  // Synchronize document root theme, language, and light/dark mode classes for accessibility and Tailwind
   useEffect(() => {
     const root = document.documentElement;
+    root.lang = settings.language || 'id';
     root.classList.remove('qalam-dark', 'qalam-light', 'qalam-nord', 'light', 'dark');
     root.classList.add(settings.theme);
     if (settings.theme === 'qalam-light') {
@@ -691,7 +692,7 @@ export default function App() {
     } else {
       root.classList.add('dark');
     }
-  }, [settings.theme]);
+  }, [settings.theme, settings.language]);
 
   // Ref to hold current handleSync function for background and event-triggered auto-sync
   const handleSyncRef = useRef<(cfg?: SyncConfig) => Promise<void>>(() => Promise.resolve());
@@ -2498,17 +2499,56 @@ export default function App() {
 
   if (isLoading) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-[#1d273b] text-slate-200">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex h-screen w-screen items-center justify-center bg-[#1d273b] text-slate-200"
+      >
         <div className="flex flex-col items-center gap-3">
-          <QalamIcon className="w-12 h-12 shadow-xl animate-pulse" />
-          <span className="text-xs font-medium text-slate-400">Memuat Qalam Note...</span>
+          <QalamIcon className="w-12 h-12 shadow-xl animate-pulse" aria-hidden="true" />
+          <span className="text-xs font-medium text-slate-300">Memuat Qalam Note...</span>
         </div>
       </div>
     );
   }
 
+  const t = getT(settings.language);
+  const anyModalOpen =
+    isSettingsOpen ||
+    isPublishOpen ||
+    isNewFolderOpen ||
+    isNoteInfoOpen ||
+    isUnlockVaultOpen ||
+    isGASHelpOpen ||
+    confirmState.isOpen ||
+    isNewTagOpen ||
+    isCheatSheetOpen ||
+    isCommandPaletteOpen ||
+    isGraphViewOpen ||
+    isTemplatesOpen ||
+    isRevisionHistoryOpen ||
+    isAudioRecordOpen ||
+    isDrawingModalOpen ||
+    Boolean(exportNoteModalTarget) ||
+    Boolean(exportFolderModalTarget) ||
+    isPublishWikiOpen ||
+    isDailyCalendarOpen ||
+    isSRSOpen ||
+    isOCROpen ||
+    isKanbanOpen ||
+    Boolean(conflictCompareTarget);
+
   return (
     <div className={`flex flex-col h-screen w-screen overflow-hidden ${settings.theme}`}>
+      <a href="#main-content" className="qalam-skip-link">
+        {t.skip_to_content}
+      </a>
+
+      <div
+        inert={anyModalOpen || undefined}
+        aria-hidden={anyModalOpen ? true : undefined}
+        className="flex flex-col flex-1 min-h-0 overflow-hidden"
+      >
       {/* Qalam Top Menu & Quick Action Bar (Desktop / Tablet only) */}
       {!isMobile && (
         <TopMenuBar
@@ -2788,7 +2828,7 @@ export default function App() {
             )}
 
             {mobileActiveView === 'editor' && (
-              <div className="w-full h-full flex-1 min-w-0 overflow-hidden">
+              <main id="main-content" tabIndex={-1} aria-label={t.main_editor} className="w-full h-full flex-1 min-w-0 overflow-hidden">
                 {activeNote ? (
                   <NoteEditor
                     key={`mobile-${activeNote.id}`}
@@ -2825,17 +2865,19 @@ export default function App() {
                     mobileReadingMode={mobileReadingMode}
                   />
                 ) : (
-                  <div className="flex flex-col items-center justify-center h-full bg-[#1b2434] text-slate-400 p-6 text-center">
+                  <div className="flex flex-col items-center justify-center h-full bg-[#1b2434] text-slate-300 p-6 text-center">
                     <span className="text-sm">
                       {settings.language === 'id' ? 'Tidak ada catatan dipilih' : 'No note selected'}
                     </span>
                     <button
+                      type="button"
                       onClick={() => handleCreateNote(false)}
                       className="mt-3 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition shadow-md"
                     >
                       {settings.language === 'id' ? 'Buat Catatan Baru' : 'Create a Note'}
                     </button>
                     <button
+                      type="button"
                       onClick={() => setMobileActiveView('notes')}
                       className="mt-2 text-xs text-blue-400 hover:underline"
                     >
@@ -2843,7 +2885,10 @@ export default function App() {
                     </button>
                   </div>
                 )}
-              </div>
+              </main>
+            )}
+            {mobileActiveView !== 'editor' && (
+              <div id="main-content" tabIndex={-1} className="sr-only" aria-hidden="true" />
             )}
           </>
         ) : (
@@ -2854,8 +2899,10 @@ export default function App() {
               <>
                 {isSidebarOpen && (
                   <>
-                    <div
-                      className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 transition-opacity"
+                    <button
+                      type="button"
+                      aria-label={t.close_sidebar}
+                      className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 transition-opacity border-0 cursor-default"
                       onClick={() => setIsSidebarOpen(false)}
                     />
                     <div className="fixed inset-y-0 left-0 z-50 w-72 h-full bg-[#18202e] shadow-2xl animate-in slide-in-from-left duration-200">
@@ -3001,7 +3048,7 @@ export default function App() {
                 )}
 
                 {/* Column 3 on Tablet: Note Editor or Dual Note Split */}
-                <div className="flex-1 h-full min-w-0">
+                <main id="main-content" tabIndex={-1} aria-label={t.main_editor} className="flex-1 h-full min-w-0">
                   {isDualEditorOpen && activeNote ? (
                     <DualNoteEditor
                       primaryNote={activeNote}
@@ -3078,11 +3125,12 @@ export default function App() {
                       theme={settings.theme}
                     />
                   ) : (
-                    <div className="flex flex-col items-center justify-center h-full bg-[#1b2434] text-slate-500">
+                    <div className="flex flex-col items-center justify-center h-full bg-[#1b2434] text-slate-400">
                       <span className="text-sm">
                         {settings.language === 'id' ? 'Tidak ada catatan dipilih' : 'No note selected'}
                       </span>
                       <button
+                        type="button"
                         onClick={() => handleCreateNote(false)}
                         className="mt-3 px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition"
                       >
@@ -3090,7 +3138,7 @@ export default function App() {
                       </button>
                     </div>
                   )}
-                </div>
+                </main>
               </>
             ) : (
               /* Desktop Mode: Standard 3 columns side-by-side */
@@ -3233,7 +3281,7 @@ export default function App() {
                 )}
 
                 {/* Column 3: Note Editor or Dual Note Split */}
-                <div className="flex-1 h-full min-w-0">
+                <main id="main-content" tabIndex={-1} aria-label={t.main_editor} className="flex-1 h-full min-w-0">
                   {isDualEditorOpen && activeNote ? (
                     <DualNoteEditor
                       primaryNote={activeNote}
@@ -3310,11 +3358,12 @@ export default function App() {
                       theme={settings.theme}
                     />
                   ) : (
-                    <div className="flex flex-col items-center justify-center h-full bg-[#1b2434] text-slate-500">
+                    <div className="flex flex-col items-center justify-center h-full bg-[#1b2434] text-slate-400">
                       <span className="text-sm">
                         {settings.language === 'id' ? 'Tidak ada catatan dipilih' : 'No note selected'}
                       </span>
                       <button
+                        type="button"
                         onClick={() => handleCreateNote(false)}
                         className="mt-3 px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition"
                       >
@@ -3322,7 +3371,7 @@ export default function App() {
                       </button>
                     </div>
                   )}
-                </div>
+                </main>
               </>
             )}
           </>
@@ -3361,6 +3410,7 @@ export default function App() {
           language={settings.language}
         />
       )}
+      </div>
 
       {/* Modals */}
       {isSettingsOpen && (
@@ -3837,6 +3887,7 @@ export default function App() {
         duration={toast.duration}
         actionLabel={toast.actionLabel}
         onAction={toast.onAction}
+        language={settings.language}
         onClose={() => setToast((prev) => ({ ...prev, isOpen: false }))}
       />
     </div>

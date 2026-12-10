@@ -18,6 +18,8 @@ import {
 } from '../../services/publishBackends';
 import { GAS_SCRIPT_CODE_TEMPLATE } from '../../services/gas';
 import type { AppLanguage, PublishProviderType } from '../../types';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface GASSetupHelpModalProps {
   onClose: () => void;
@@ -35,6 +37,8 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
   const [activeTab, setActiveTab] = useState<PublishProviderType>(initialProvider);
   const [copied, setCopied] = useState(false);
   const isId = language === 'id';
+  const t = getT(language);
+  const modalRef = useFocusTrap<HTMLDivElement>(true, onClose);
   const isLight =
     theme === 'qalam-light' ||
     theme === 'light' ||
@@ -68,6 +72,10 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
       }`}
     >
       <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="gas-setup-help-title"
         className={`w-full max-w-2xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[94vh] sm:max-h-[90vh] transition-colors ${
           isLight ? 'bg-white border-slate-300 text-slate-800' : 'bg-[#202b3e] border-slate-700 text-slate-100'
         }`}
@@ -91,20 +99,20 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
               }`}
             >
               {activeTab === 'cloudflare' ? (
-                <Zap className="w-5 h-5" />
+                <Zap className="w-5 h-5" aria-hidden="true" />
               ) : activeTab === 'custom' ? (
-                <Server className="w-5 h-5" />
+                <Server className="w-5 h-5" aria-hidden="true" />
               ) : activeTab === 'github_gist' ? (
-                <Github className="w-5 h-5" />
+                <Github className="w-5 h-5" aria-hidden="true" />
               ) : (
-                <FileSpreadsheet className="w-5 h-5" />
+                <FileSpreadsheet className="w-5 h-5" aria-hidden="true" />
               )}
             </div>
             <div className="min-w-0">
-              <h3 className={`text-sm sm:text-base font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              <h3 id="gas-setup-help-title" className={`text-sm sm:text-base font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 {isId ? 'Panduan Setup Backend Publikasi' : 'Publishing Backend Setup Guide'}
               </h3>
-              <p className={`text-[11px] sm:text-xs truncate ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              <p className={`text-[11px] sm:text-xs truncate ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                 {isId
                   ? 'Pilih provider backend yang sesuai dengan kebutuhan & kedaulatan data Anda'
                   : 'Choose the backend provider matching your needs & data sovereignty'}
@@ -112,20 +120,23 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            aria-label="Tutup"
+            aria-label={t.close}
             className={`p-2 rounded-lg transition min-h-[38px] min-w-[38px] flex items-center justify-center shrink-0 ${
               isLight
-                ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/80'
+                ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/80'
                 : 'text-slate-400 hover:text-white hover:bg-slate-700/80'
             }`}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         {/* Provider Tabs */}
         <div
+          role="tablist"
+          aria-label={isId ? 'Pilih provider publikasi' : 'Select publishing provider'}
           className={`flex items-center gap-1 px-4 sm:px-6 py-2 border-b overflow-x-auto custom-scrollbar shrink-0 ${
             isLight ? 'bg-slate-100/80 border-slate-200' : 'bg-[#161e2e] border-slate-700/70'
           }`}
@@ -136,6 +147,8 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
               <button
                 key={prov.id}
                 type="button"
+                role="tab"
+                aria-selected={isActive}
                 onClick={() => {
                   setActiveTab(prov.id);
                   setCopied(false);
@@ -150,10 +163,10 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
                     : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
                 }`}
               >
-                {prov.id === 'gas' && <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500" />}
-                {prov.id === 'cloudflare' && <Zap className="w-3.5 h-3.5 text-amber-500" />}
-                {prov.id === 'custom' && <Server className="w-3.5 h-3.5 text-purple-400" />}
-                {prov.id === 'github_gist' && <Github className="w-3.5 h-3.5 text-slate-400" />}
+                {prov.id === 'gas' && <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />}
+                {prov.id === 'cloudflare' && <Zap className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />}
+                {prov.id === 'custom' && <Server className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />}
+                {prov.id === 'github_gist' && <Github className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />}
                 <span>{language === 'id' ? prov.name : (prov.name_en || prov.name)}</span>
               </button>
             );
@@ -462,10 +475,11 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
                     : isId ? 'Kode Server Mandiri (server.js):' : 'Self-Hosted Server Code (server.js):'}
                 </span>
                 <button
+                  type="button"
                   onClick={handleCopyCode}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs transition shadow-xs active:scale-95 cursor-pointer"
                 >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
                   <span>
                     {copied
                       ? isId
@@ -499,6 +513,7 @@ export const GASSetupHelpModal: React.FC<GASSetupHelpModalProps> = ({
           }`}
         >
           <button
+            type="button"
             onClick={onClose}
             className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold transition active:scale-95 cursor-pointer"
           >

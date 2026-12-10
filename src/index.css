@@ -219,7 +219,7 @@ html.qalam-light {
 
 .qalam-light .text-slate-600,
 .qalam-light .text-slate-600 {
-  color: #64748b !important;
+  color: #475569 !important;
 }
 
 /* Hover and selection styles across lists and trees */
@@ -320,7 +320,7 @@ html.qalam-light {
 .qalam-light .text-emerald-400,
 .qalam-light .text-emerald-300,
 .qalam-light .text-emerald-400 {
-  color: #16a34a !important;
+  color: #15803d !important;
 }
 
 /* Amber Accents in Light Theme */
@@ -372,7 +372,8 @@ html.qalam-light {
 }
 .qalam-light input::placeholder,
 .qalam-light textarea::placeholder {
-  color: #64748b !important;
+  color: #475569 !important;
+  opacity: 1 !important;
 }
 
 /* Markdown Source Editor Line Numbers in Light Theme */
@@ -380,7 +381,7 @@ html.qalam-light {
 .qalam-light .bg-\[\#121824\] {
   background-color: #f8fafc !important;
   border-color: #e2e8f0 !important;
-  color: #64748b !important;
+  color: #475569 !important;
 }
 
 /* TopMenuBar Dropdown Menus in Light Theme */
@@ -512,9 +513,19 @@ html.light .bg-black\/80 {
   filter: hue-rotate(15deg) saturate(1.1);
 }
 
-/* ContentEditable focus */
+/* ContentEditable focus with accessible visible indicator */
 [contenteditable]:focus {
   outline: none;
+}
+
+[contenteditable]:focus-visible {
+  outline: 2px solid #60a5fa !important;
+  outline-offset: 2px !important;
+  border-radius: 0.375rem;
+}
+
+.qalam-light [contenteditable]:focus-visible {
+  outline: 2px solid #2563eb !important;
 }
 
 /* Word-style text direction overrides for selected text and paragraphs */
@@ -961,7 +972,7 @@ html.light .qalam-todo-item span {
 .qalam-light .qalam-todo-item span.line-through,
 .qalam-light .qalam-todo-item span.line-through,
 html.light .qalam-todo-item span.line-through {
-  color: #64748b !important;
+  color: #475569 !important;
 }
 
 /* Qalam Markdown & HTML Preview Typography Defaults */
@@ -1414,4 +1425,111 @@ table[data-density="spacious"] th,
 table[data-density="spacious"] td {
   padding: 0.85rem 1.25rem !important;
 }
+
+/* ==========================================================================
+   WCAG 2.1 AA ACCESSIBILITY: FOCUS, DARK CONTRAST, REDUCED MOTION & TOUCH
+   ========================================================================== */
+
+/* Skip to content link (visible on keyboard focus) */
+.qalam-skip-link {
+  position: fixed;
+  top: -100px;
+  left: 0.75rem;
+  z-index: 10000;
+  padding: 0.625rem 1rem;
+  border-radius: 0.5rem;
+  background-color: #2563eb;
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+  transition: top 0.15s ease;
+}
+.qalam-skip-link:focus,
+.qalam-skip-link:focus-visible {
+  top: 0.75rem;
+  outline: 2px solid #ffffff !important;
+  outline-offset: 2px !important;
+}
+
+/* High-contrast focus-visible outline across all interactive elements */
+:where(
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [role="button"],
+  [role="menuitem"],
+  [role="option"],
+  [role="treeitem"],
+  [role="tab"],
+  [tabindex]:not([tabindex="-1"])
+):focus-visible {
+  outline: 2px solid #60a5fa !important;
+  outline-offset: 2px !important;
+}
+
+.qalam-light :where(
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [role="button"],
+  [role="menuitem"],
+  [role="option"],
+  [role="treeitem"],
+  [role="tab"],
+  [tabindex]:not([tabindex="-1"])
+):focus-visible {
+  outline: 2px solid #1d4ed8 !important;
+  outline-offset: 2px !important;
+}
+
+/* Dark theme WCAG AA contrast uplift (slate-500/600 & faint placeholders on dark slate) */
+html:not(.qalam-light):not(.light) .text-slate-500,
+html:not(.qalam-light):not(.light) .text-slate-600 {
+  color: #94a3b8 !important;
+}
+
+html:not(.qalam-light):not(.light) input::placeholder,
+html:not(.qalam-light):not(.light) textarea::placeholder {
+  color: #94a3b8 !important;
+  opacity: 1 !important;
+}
+
+/* Touch devices: enforce >= 44x44px hit targets without inflating icon size */
+@media (pointer: coarse) {
+  button,
+  [role="button"],
+  [role="menuitem"],
+  [role="tab"],
+  .qalam-todo-checkbox {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  /* Preserve inline badge / compact text-only buttons that should stay inline-padded */
+  .qalam-compact-touch {
+    min-height: 36px;
+    min-width: 36px;
+  }
+}
+
+/* Respect user reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 

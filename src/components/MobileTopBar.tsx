@@ -128,7 +128,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
 
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // Close menus on outside click
+  // Close menus on outside click or Escape key
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -136,8 +136,18 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
         setShowEditorMenu(false);
       }
     };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowSortMenu(false);
+        setShowEditorMenu(false);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
   }, []);
 
   // Compute display title for notes view
@@ -158,7 +168,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
       {view === 'sidebar' && (
         <>
           <div className="flex items-center gap-2">
-            <QalamIcon className="w-5 h-5 shadow-xs" />
+            <QalamIcon className="w-5 h-5 shadow-xs" aria-hidden="true" />
             <div className="flex items-baseline gap-1">
               <span className="font-bold text-sm tracking-tight text-slate-100">Qalam</span>
               <span className="text-xs font-semibold text-blue-400">Note</span>
@@ -170,39 +180,43 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
               <button
                 type="button"
                 onClick={onOpenCommandPalette}
+                aria-label={t.shortcut_cmd_palette}
                 title="Command Palette (Ctrl+K)"
                 className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/80 active:scale-95 transition"
               >
-                <Search className="w-4 h-4 text-blue-400" />
+                <Search className="w-4 h-4 text-blue-400" aria-hidden="true" />
               </button>
             )}
 
             <button
               type="button"
               onClick={onCreateFolder}
+              aria-label={t.new_notebook}
               title={isId ? 'Tambah Folder Baru' : 'New Folder'}
               className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/80 active:scale-95 transition"
             >
-              <FolderPlus className="w-4 h-4 text-blue-400" />
+              <FolderPlus className="w-4 h-4 text-blue-400" aria-hidden="true" />
             </button>
 
             <button
               type="button"
               onClick={onSync}
               disabled={isSyncing}
+              aria-label={isSyncing ? t.sync_status_syncing : t.synchronise}
               title={isId ? 'Sinkronisasi Cloud (Ctrl+S)' : 'Cloud Sync (Ctrl+S)'}
               className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/80 active:scale-95 transition disabled:opacity-50"
             >
-              <RefreshCw className={`w-4 h-4 text-slate-300 ${isSyncing ? 'animate-spin text-blue-400' : ''}`} />
+              <RefreshCw className={`w-4 h-4 text-slate-300 ${isSyncing ? 'animate-spin text-blue-400' : ''}`} aria-hidden="true" />
             </button>
 
             <button
               type="button"
               onClick={onOpenSettings}
+              aria-label={t.options}
               title={isId ? 'Setelan' : 'Settings'}
               className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/80 active:scale-95 transition"
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </>
@@ -215,9 +229,10 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('sidebar')}
+              aria-label={t.open_sidebar}
               className="flex items-center gap-1 -ml-1 py-1 px-2 min-h-[44px] rounded-lg text-blue-400 hover:text-blue-300 hover:bg-slate-800/60 active:scale-95 transition font-medium text-xs shrink-0"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
               <span className="max-w-[80px] truncate">{isId ? 'Folder' : 'Notebooks'}</span>
             </button>
 
@@ -225,7 +240,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
               <h2 className="text-sm font-semibold text-slate-100 truncate tracking-tight">
                 {getNotesViewTitle()}
               </h2>
-              <span className="text-[11px] text-slate-500 font-mono shrink-0">
+              <span className="text-[11px] text-slate-400 font-mono shrink-0">
                 · {notesCount}
               </span>
             </div>
@@ -237,10 +252,11 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
               <button
                 type="button"
                 onClick={onOpenCommandPalette}
+                aria-label={t.shortcut_cmd_palette}
                 title="Command Palette (Ctrl+K)"
                 className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/80 active:scale-95 transition"
               >
-                <Search className="w-4 h-4 text-blue-400" />
+                <Search className="w-4 h-4 text-blue-400" aria-hidden="true" />
               </button>
             )}
 
@@ -250,6 +266,9 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
               onClick={() => {
                 setShowSortMenu(!showSortMenu);
               }}
+              aria-label={t.sort_notes_label}
+              aria-haspopup="menu"
+              aria-expanded={showSortMenu}
               title={isId ? 'Urutkan Catatan' : 'Sort notes'}
               className={`p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg transition ${
                 showSortMenu
@@ -258,15 +277,17 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
                     : 'bg-blue-600/20 text-blue-400'
                   : isLight
                   ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
               }`}
             >
-              <ArrowUpDown className="w-4 h-4" />
+              <ArrowUpDown className="w-4 h-4" aria-hidden="true" />
             </button>
 
             {/* Sort Dropdown Menu */}
             {showSortMenu && (
               <div
+                role="menu"
+                aria-label={t.sort_by}
                 className={`absolute right-0 top-12 z-50 w-48 rounded-xl py-1.5 shadow-2xl text-xs animate-in fade-in zoom-in-95 duration-150 ${
                   isLight
                     ? 'bg-white border border-slate-200 text-slate-700 shadow-slate-300/50'
@@ -351,6 +372,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
               <button
                 type="button"
                 onClick={onOpenGraphView}
+                aria-label={t.open_graph_view}
                 title={isId ? 'Grafik Pengetahuan (Ctrl+G)' : 'Knowledge Graph (Ctrl+G)'}
                 className={`p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg transition active:scale-95 ${
                   isLight
@@ -358,7 +380,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
                     : 'text-emerald-400 hover:text-emerald-300 hover:bg-slate-800/80 border border-emerald-500/20'
                 }`}
               >
-                <Share2 className="w-4 h-4" />
+                <Share2 className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
 
@@ -367,6 +389,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
               <button
                 type="button"
                 onClick={onOpenKanban}
+                aria-label={t.open_kanban_board}
                 title={isId ? 'Papan Kanban (Ctrl+Shift+K)' : 'Kanban Board (Ctrl+Shift+K)'}
                 className={`p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg transition active:scale-95 ${
                   isLight
@@ -374,7 +397,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
                     : 'text-indigo-400 hover:text-indigo-300 hover:bg-slate-800/80 border border-indigo-500/20'
                 }`}
               >
-                <Kanban className="w-4 h-4" />
+                <Kanban className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -388,13 +411,14 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('notes')}
+              aria-label={t.back_to_list}
               className={`flex items-center gap-1 -ml-1 py-1 px-2 min-h-[44px] rounded-lg active:scale-95 transition font-medium text-xs shrink-0 ${
                 isLight
                   ? 'text-blue-600 hover:text-blue-700 hover:bg-slate-100'
                   : 'text-blue-400 hover:text-blue-300 hover:bg-slate-800/60'
               }`}
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
               <span className="max-w-[70px] truncate">{isId ? 'Catatan' : 'Notes'}</span>
             </button>
 
@@ -410,12 +434,13 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             <button
               type="button"
               onClick={onToggleReadingMode}
+              aria-pressed={mobileReadingMode}
               title={
                 mobileReadingMode
                   ? (isId ? 'Beralih ke Mode Edit (Dapat Diedit)' : 'Switch to Edit Mode')
                   : (isId ? 'Beralih ke Mode Pratinjau (Hanya Lihat)' : 'Switch to Preview Mode (Read Only)')
               }
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold transition active:scale-95 shadow-xs border ${
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 min-h-[44px] rounded-lg text-xs font-semibold transition active:scale-95 shadow-xs border ${
                 mobileReadingMode
                   ? 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600 shadow-sm'
                   : isLight
@@ -425,12 +450,12 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             >
               {mobileReadingMode ? (
                 <>
-                  <Edit3 className="w-3.5 h-3.5 text-white" />
-                  <span>{isId ? 'Edit' : 'Edit'}</span>
+                  <Edit3 className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+                  <span>Edit</span>
                 </>
               ) : (
                 <>
-                  <Eye className={`w-3.5 h-3.5 ${isLight ? 'text-blue-600' : 'text-blue-400'}`} />
+                  <Eye className={`w-3.5 h-3.5 ${isLight ? 'text-blue-600' : 'text-blue-400'}`} aria-hidden="true" />
                   <span>{isId ? 'Pratinjau' : 'Preview'}</span>
                 </>
               )}
@@ -441,6 +466,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
               <button
                 type="button"
                 onClick={onCopyMarkdown}
+                aria-label={t.tb_copy_markdown}
                 title={isId ? 'Salin Catatan (Format Markdown)' : 'Copy Note (Markdown Format)'}
                 className={`p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg active:scale-95 transition ${
                   isLight
@@ -448,7 +474,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
                     : 'text-cyan-400 hover:text-cyan-300 hover:bg-slate-800/80'
                 }`}
               >
-                <Copy className="w-4 h-4" />
+                <Copy className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
 
@@ -456,6 +482,9 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             <button
               type="button"
               onClick={() => setShowEditorMenu(!showEditorMenu)}
+              aria-label={t.more_actions}
+              aria-haspopup="menu"
+              aria-expanded={showEditorMenu}
               title={isId ? 'Opsi Catatan' : 'Note Options'}
               className={`p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg transition ${
                 showEditorMenu
@@ -464,17 +493,21 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
                     : 'bg-slate-800 text-white'
                   : isLight
                   ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
               }`}
             >
-              <MoreVertical className="w-4 h-4" />
+              <MoreVertical className="w-4 h-4" aria-hidden="true" />
             </button>
 
             {/* Editor Actions Dropdown */}
             {showEditorMenu && (
-              <div className={`absolute right-0 top-12 z-50 w-52 rounded-xl py-1.5 shadow-2xl text-xs animate-in fade-in zoom-in-95 duration-150 border ${
-                isLight ? 'bg-white border-slate-200 text-slate-800' : 'bg-[#1e2739] border-slate-700/80 text-slate-200'
-              }`}>
+              <div
+                role="menu"
+                aria-label={t.note_actions}
+                className={`absolute right-0 top-12 z-50 w-52 rounded-xl py-1.5 shadow-2xl text-xs animate-in fade-in zoom-in-95 duration-150 border ${
+                  isLight ? 'bg-white border-slate-200 text-slate-800' : 'bg-[#1e2739] border-slate-700/80 text-slate-200'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => {

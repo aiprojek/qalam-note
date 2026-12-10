@@ -72,6 +72,13 @@ export const FolderContextMenu: React.FC<FolderContextMenuProps> = ({
     <div
       ref={menuRef}
       role="menu"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          onClose();
+        }
+      }}
       style={{
         position: 'fixed',
         left: `${coords.left}px`,

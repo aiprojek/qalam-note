@@ -245,44 +245,49 @@ export const NoteList: React.FC<NoteListProps> = ({
 
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#1b2434] border-r border-slate-700/80 select-none">
+    <section aria-label={t.nav_notelist} className="flex flex-col h-full w-full bg-[#1b2434] border-r border-slate-700/80 select-none">
       {/* Search Header */}
       <div className="p-3 bg-[#1e2739] border-b border-slate-700/80">
         <div className="relative flex items-center">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 text-slate-400 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 absolute left-2.5 text-slate-400 pointer-events-none" aria-hidden="true" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
+            aria-label={t.search_notes_label}
             placeholder={
               language === 'id'
                 ? 'Cari catatan atau operator (tag:, is:todo)...'
                 : 'Search notes or operators (tag:, is:todo)...'
             }
-            className="w-full bg-[#141b27] text-xs text-slate-200 pl-8 pr-14 py-1.5 rounded border border-slate-700/90 focus:border-blue-500 focus:outline-none placeholder:text-slate-500 transition"
+            className="w-full bg-[#141b27] text-xs text-slate-200 pl-8 pr-14 py-1.5 rounded border border-slate-700/90 focus:border-blue-500 focus:outline-none placeholder:text-slate-400 transition"
           />
           <div className="absolute right-1.5 flex items-center gap-1">
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
-                className="text-slate-400 hover:text-slate-200 p-0.5"
-                title={language === 'id' ? 'Hapus pencarian' : 'Clear search'}
+                className="text-slate-400 hover:text-slate-200 p-0.5 qalam-compact-touch"
+                title={t.clear_search}
+                aria-label={t.clear_search}
               >
-                <X className="w-3 h-3" />
+                <X className="w-3 h-3" aria-hidden="true" />
               </button>
             )}
             <button
               type="button"
               onClick={() => setShowFilterHelper((prev) => !prev)}
               title={language === 'id' ? 'Filter Operator Pencarian (tag:, folder:, is:todo, has:audio...)' : 'Advanced Search Filters'}
-              className={`p-1 rounded transition text-xs flex items-center ${
+              aria-label={t.filter_notes_label}
+              aria-expanded={showFilterHelper}
+              aria-pressed={showFilterHelper || hasActiveOperators}
+              className={`p-1 rounded transition text-xs flex items-center qalam-compact-touch ${
                 showFilterHelper || hasActiveOperators
                   ? 'bg-blue-600 text-white shadow-2xs'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
               }`}
             >
-              <Filter className="w-3 h-3" />
+              <Filter className="w-3 h-3" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -299,9 +304,10 @@ export const NoteList: React.FC<NoteListProps> = ({
               <button
                 type="button"
                 onClick={() => setShowFilterHelper(false)}
-                className="text-slate-500 hover:text-slate-300"
+                aria-label={t.close}
+                className="text-slate-400 hover:text-slate-200 qalam-compact-touch"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3 h-3" aria-hidden="true" />
               </button>
             </div>
 
@@ -319,8 +325,9 @@ export const NoteList: React.FC<NoteListProps> = ({
                   <button
                     key={chip.op}
                     type="button"
+                    aria-pressed={isActive}
                     onClick={() => handleToggleFilterChip(chip.op)}
-                    className={`px-2 py-0.5 rounded text-[10px] font-mono transition border ${
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono transition border qalam-compact-touch ${
                       isActive
                         ? 'bg-blue-600 border-blue-500 text-white'
                         : isLight
@@ -334,7 +341,7 @@ export const NoteList: React.FC<NoteListProps> = ({
               })}
             </div>
 
-            <p className="mt-2 text-[10px] text-slate-500 leading-tight">
+            <p className="mt-2 text-[10px] text-slate-400 leading-tight">
               {language === 'id'
                 ? 'Tip: Gabungkan operator dengan kata kunci, contoh: "tag:belajar is:todo"'
                 : 'Tip: Combine operators with search keywords, e.g. "tag:study is:todo"'}
@@ -345,57 +352,69 @@ export const NoteList: React.FC<NoteListProps> = ({
         {/* Active Operator Badges */}
         {hasActiveOperators && !showFilterHelper && (
           <div className="flex flex-wrap items-center gap-1 mt-1.5 pt-0.5">
-            {parsedSearch.tags.map((t) => (
-              <span
-                key={t}
-                onClick={() => handleToggleFilterChip(`tag:${t}`)}
-                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-blue-950/80 text-blue-300 border border-blue-800/60 cursor-pointer hover:bg-red-950 hover:text-red-300 hover:border-red-800 transition"
+            {parsedSearch.tags.map((tagOp) => (
+              <button
+                key={tagOp}
+                type="button"
+                onClick={() => handleToggleFilterChip(`tag:${tagOp}`)}
+                aria-label={`${t.remove_tag_prefix} tag:${tagOp}`}
+                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-blue-950/80 text-blue-300 border border-blue-800/60 cursor-pointer hover:bg-red-950 hover:text-red-300 hover:border-red-800 transition qalam-compact-touch"
                 title={language === 'id' ? 'Klik untuk hapus filter' : 'Click to remove filter'}
               >
-                tag:{t} <X className="w-2.5 h-2.5" />
-              </span>
+                tag:{tagOp} <X className="w-2.5 h-2.5" aria-hidden="true" />
+              </button>
             ))}
             {parsedSearch.folders.map((f) => (
-              <span
+              <button
                 key={f}
+                type="button"
                 onClick={() => handleToggleFilterChip(`folder:${f}`)}
-                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-indigo-950/80 text-indigo-300 border border-indigo-800/60 cursor-pointer hover:bg-red-950 hover:text-red-300 hover:border-red-800 transition"
+                aria-label={`${t.clear_search}: folder:${f}`}
+                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-indigo-950/80 text-indigo-300 border border-indigo-800/60 cursor-pointer hover:bg-red-950 hover:text-red-300 hover:border-red-800 transition qalam-compact-touch"
                 title={language === 'id' ? 'Klik untuk hapus filter' : 'Click to remove filter'}
               >
-                folder:{f} <X className="w-2.5 h-2.5" />
-              </span>
+                folder:{f} <X className="w-2.5 h-2.5" aria-hidden="true" />
+              </button>
             ))}
             {parsedSearch.isTodo && (
-              <span
+              <button
+                type="button"
                 onClick={() => handleToggleFilterChip('is:todo')}
-                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-amber-950/80 text-amber-300 border border-amber-800/60 cursor-pointer hover:bg-red-950 hover:text-red-300 hover:border-red-800 transition"
+                aria-label={`${t.clear_search}: is:todo`}
+                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-amber-950/80 text-amber-300 border border-amber-800/60 cursor-pointer hover:bg-red-950 hover:text-red-300 hover:border-red-800 transition qalam-compact-touch"
               >
-                is:todo <X className="w-2.5 h-2.5" />
-              </span>
+                is:todo <X className="w-2.5 h-2.5" aria-hidden="true" />
+              </button>
             )}
             {parsedSearch.isDone && (
-              <span
+              <button
+                type="button"
                 onClick={() => handleToggleFilterChip('is:done')}
-                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-emerald-950/80 text-emerald-300 border border-emerald-800/60 cursor-pointer hover:bg-red-950 hover:text-red-300 hover:border-red-800 transition"
+                aria-label={`${t.clear_search}: is:done`}
+                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-emerald-950/80 text-emerald-300 border border-emerald-800/60 cursor-pointer hover:bg-red-950 hover:text-red-300 hover:border-red-800 transition qalam-compact-touch"
               >
-                is:done <X className="w-2.5 h-2.5" />
-              </span>
+                is:done <X className="w-2.5 h-2.5" aria-hidden="true" />
+              </button>
             )}
             {parsedSearch.hasAudio && (
-              <span
+              <button
+                type="button"
                 onClick={() => handleToggleFilterChip('has:audio')}
-                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 cursor-pointer hover:bg-red-950 hover:text-red-300 hover:border-red-800 transition"
+                aria-label={`${t.clear_search}: has:audio`}
+                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 cursor-pointer hover:bg-red-950 hover:text-red-300 hover:border-red-800 transition qalam-compact-touch"
               >
-                has:audio <X className="w-2.5 h-2.5" />
-              </span>
+                has:audio <X className="w-2.5 h-2.5" aria-hidden="true" />
+              </button>
             )}
             {parsedSearch.isLocked && (
-              <span
+              <button
+                type="button"
                 onClick={() => handleToggleFilterChip('is:locked')}
-                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-rose-950/80 text-rose-300 border border-rose-800/60 cursor-pointer hover:bg-red-950 hover:text-red-300 hover:border-red-800 transition"
+                aria-label={`${t.clear_search}: is:locked`}
+                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-rose-950/80 text-rose-300 border border-rose-800/60 cursor-pointer hover:bg-red-950 hover:text-red-300 hover:border-red-800 transition qalam-compact-touch"
               >
-                is:locked <X className="w-2.5 h-2.5" />
-              </span>
+                is:locked <X className="w-2.5 h-2.5" aria-hidden="true" />
+              </button>
             )}
           </div>
         )}
@@ -411,13 +430,13 @@ export const NoteList: React.FC<NoteListProps> = ({
                   className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white transition text-[11px] font-medium border border-slate-700/80 shrink-0"
                   title={language === 'id' ? 'Buka Buku Catatan & Folder' : 'Open Notebooks & Folders'}
                 >
-                  <ArrowLeft className="w-3 h-3 text-blue-400" />
+                  <ArrowLeft className="w-3 h-3 text-blue-400" aria-hidden="true" />
                   <span>{language === 'id' ? 'Folder' : 'Folders'}</span>
                 </button>
               )}
               {isTrashView ? (
                 <span className="text-red-400 flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                  <Trash2 className="w-3.5 h-3.5 shrink-0" /> {t.trash} ({notes.length})
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {t.trash} ({notes.length})
                 </span>
               ) : tagTitle ? (
                 <span>Tag: #{tagTitle} ({notes.length})</span>
@@ -431,19 +450,37 @@ export const NoteList: React.FC<NoteListProps> = ({
             {/* Sort Menu Button */}
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setShowSortDropdown(!showSortDropdown)}
-                title={language === 'id' ? 'Ubah urutan pengurutan' : 'Change sort order'}
-                className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-700/50 transition flex items-center gap-1 text-[11px]"
+                title={t.sort_notes_label}
+                aria-label={t.sort_notes_label}
+                aria-haspopup="menu"
+                aria-expanded={showSortDropdown}
+                className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-700/50 transition flex items-center gap-1 text-[11px] qalam-compact-touch"
               >
-                <ArrowUpDown className="w-3 h-3" />
+                <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
               </button>
 
               {showSortDropdown && (
-                <div className="absolute right-0 top-6 z-30 w-44 rounded bg-[#202b3e] border border-slate-700 py-1 shadow-xl text-xs text-slate-200">
+                <div
+                  role="menu"
+                  aria-label={t.sort_by}
+                  tabIndex={-1}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.stopPropagation();
+                      setShowSortDropdown(false);
+                    }
+                  }}
+                  className="absolute right-0 top-6 z-30 w-44 rounded bg-[#202b3e] border border-slate-700 py-1 shadow-xl text-xs text-slate-200"
+                >
                   <div className="px-3 py-1 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
                     {t.sort_by}
                   </div>
                   <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={sortField === 'updated_time'}
                     onClick={() => {
                       onSortChange('updated_time', sortField === 'updated_time' && sortOrder === 'desc' ? 'asc' : 'desc');
                       setShowSortDropdown(false);
@@ -454,10 +491,13 @@ export const NoteList: React.FC<NoteListProps> = ({
                   >
                     <span>{t.sort_updated}</span>
                     {sortField === 'updated_time' && (
-                      <span className="text-[10px] text-slate-400">{sortOrder.toUpperCase()}</span>
+                      <span className="text-[10px] text-slate-300">{sortOrder.toUpperCase()}</span>
                     )}
                   </button>
                   <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={sortField === 'created_time'}
                     onClick={() => {
                       onSortChange('created_time', sortField === 'created_time' && sortOrder === 'desc' ? 'asc' : 'desc');
                       setShowSortDropdown(false);
@@ -468,10 +508,13 @@ export const NoteList: React.FC<NoteListProps> = ({
                   >
                     <span>{t.sort_created}</span>
                     {sortField === 'created_time' && (
-                      <span className="text-[10px] text-slate-400">{sortOrder.toUpperCase()}</span>
+                      <span className="text-[10px] text-slate-300">{sortOrder.toUpperCase()}</span>
                     )}
                   </button>
                   <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={sortField === 'title'}
                     onClick={() => {
                       onSortChange('title', sortField === 'title' && sortOrder === 'asc' ? 'desc' : 'asc');
                       setShowSortDropdown(false);
@@ -482,7 +525,7 @@ export const NoteList: React.FC<NoteListProps> = ({
                   >
                     <span>{t.sort_title}</span>
                     {sortField === 'title' && (
-                      <span className="text-[10px] text-slate-400">{sortOrder.toUpperCase()}</span>
+                      <span className="text-[10px] text-slate-300">{sortOrder.toUpperCase()}</span>
                     )}
                   </button>
                 </div>
@@ -493,12 +536,17 @@ export const NoteList: React.FC<NoteListProps> = ({
 
         {/* Filter Pills (All / Notes / To-Dos / Kanban - Compact & Non-wrapping) */}
         {!isTrashView && (
-          <div className={`flex items-center gap-0.5 mt-2 p-0.5 rounded-lg border flex-nowrap text-[11px] ${
-            isLight ? 'bg-slate-200/80 border-slate-300' : 'bg-slate-900/80 border-slate-800'
-          }`}>
+          <div
+            role="group"
+            aria-label={t.filter_notes_label}
+            className={`flex items-center gap-0.5 mt-2 p-0.5 rounded-lg border flex-nowrap text-[11px] ${
+              isLight ? 'bg-slate-200/80 border-slate-300' : 'bg-slate-900/80 border-slate-800'
+            }`}
+          >
             <button
               type="button"
               onClick={() => onFilterChange('all')}
+              aria-pressed={filter === 'all'}
               title={t.filter_all}
               className={`flex-1 min-w-0 py-1 px-1 rounded-md transition font-medium whitespace-nowrap shrink flex items-center justify-center gap-1 text-[11px] ${
                 filter === 'all'
@@ -513,6 +561,7 @@ export const NoteList: React.FC<NoteListProps> = ({
             <button
               type="button"
               onClick={() => onFilterChange('notes_only')}
+              aria-pressed={filter === 'notes_only'}
               title={t.filter_notes}
               className={`flex-1 min-w-0 py-1 px-1 rounded-md transition font-medium whitespace-nowrap shrink flex items-center justify-center gap-1 text-[11px] ${
                 filter === 'notes_only'
@@ -522,12 +571,13 @@ export const NoteList: React.FC<NoteListProps> = ({
                   : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
               }`}
             >
-              <FileText className="w-3 h-3 shrink-0" />
+              <FileText className="w-3 h-3 shrink-0" aria-hidden="true" />
               <span className="truncate">{t.filter_notes}</span>
             </button>
             <button
               type="button"
               onClick={() => onFilterChange('todos_only')}
+              aria-pressed={filter === 'todos_only'}
               title={t.filter_todos}
               className={`flex-1 min-w-0 py-1 px-1 rounded-md transition font-medium whitespace-nowrap shrink flex items-center justify-center gap-1 text-[11px] ${
                 filter === 'todos_only'
@@ -537,12 +587,13 @@ export const NoteList: React.FC<NoteListProps> = ({
                   : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
               }`}
             >
-              <CheckSquare className="w-3 h-3 shrink-0" />
+              <CheckSquare className="w-3 h-3 shrink-0" aria-hidden="true" />
               <span className="truncate">{t.filter_todos}</span>
             </button>
             <button
               type="button"
               onClick={() => onFilterChange('kanban_only')}
+              aria-pressed={filter === 'kanban_only'}
               title="Kanban"
               className={`flex-1 min-w-0 py-1 px-1 rounded-md transition font-medium whitespace-nowrap shrink flex items-center justify-center gap-1 text-[11px] ${
                 filter === 'kanban_only'
@@ -552,7 +603,7 @@ export const NoteList: React.FC<NoteListProps> = ({
                   : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
               }`}
             >
-              <Kanban className={`w-3 h-3 shrink-0 ${filter === 'kanban_only' ? 'text-white' : 'text-indigo-500'}`} />
+              <Kanban className={`w-3 h-3 shrink-0 ${filter === 'kanban_only' ? 'text-white' : 'text-indigo-500'}`} aria-hidden="true" />
               <span className="truncate">Kanban</span>
             </button>
           </div>
@@ -593,15 +644,17 @@ export const NoteList: React.FC<NoteListProps> = ({
         }`}
       >
         {notes.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-48 text-center p-4 text-slate-500">
-            <FileText className="w-8 h-8 mb-2 opacity-40" />
+          <div className="flex flex-col items-center justify-center h-48 text-center p-4 text-slate-400">
+            <FileText className="w-8 h-8 mb-2 opacity-40" aria-hidden="true" />
             <span className="text-xs">{t.no_notes_found}</span>
             {searchQuery && (
-              <span className="text-[11px] text-slate-600 mt-1">{t.try_another_search}</span>
+              <span className="text-[11px] text-slate-400 mt-1">{t.try_another_search}</span>
             )}
           </div>
         ) : (
           <div
+            role="list"
+            aria-label={t.nav_notelist}
             style={{
               height: `${rowVirtualizer.getTotalSize()}px`,
               width: '100%',
@@ -611,10 +664,18 @@ export const NoteList: React.FC<NoteListProps> = ({
             {rowVirtualizer.getVirtualItems().map((virtualRow) => {
               const note = notes[virtualRow.index];
               const isSelected = selectedNoteId === note.id;
+              const noteTitleDisplay =
+                note.title ||
+                (note.is_encrypted && !isVaultUnlocked
+                  ? language === 'id'
+                    ? '[Catatan Terenkripsi E2EE]'
+                    : '[E2EE Encrypted Note]'
+                  : t.untitled_note);
 
               return (
                 <div
                   key={note.id}
+                  role="listitem"
                   data-index={virtualRow.index}
                   ref={rowVirtualizer.measureElement}
                   style={{
@@ -625,7 +686,6 @@ export const NoteList: React.FC<NoteListProps> = ({
                     transform: `translateY(${virtualRow.start}px)`,
                     zIndex: activeMenuNoteId === note.id ? 50 : 1,
                   }}
-                  onClick={() => onSelectNote(note.id)}
                   onContextMenu={(e) => {
                     if (e.shiftKey) return;
                     e.preventDefault();
@@ -640,45 +700,49 @@ export const NoteList: React.FC<NoteListProps> = ({
                     });
                   }}
                   draggable={!isTrashView}
-                onDragStart={(e) => {
-                  e.dataTransfer.setData(
-                    'application/json',
-                    JSON.stringify({ type: 'qalam-note', noteId: note.id, title: note.title })
-                  );
-                  e.dataTransfer.effectAllowed = 'move';
-                  e.dataTransfer.setData('text/plain', note.title || 'Note');
-                }}
-                title={
-                  !isTrashView
-                    ? language === 'id'
-                      ? 'Tahan dan geser (drag) ke folder di panel kiri untuk memindahkan'
-                      : 'Drag onto a notebook in the sidebar to move'
-                    : undefined
-                }
-                className={`group relative p-3 text-left border-l-4 transition-colors duration-150 select-none ${
-                  !isTrashView ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                } ${
-                  isSelected
-                    ? 'bg-[#283852] border-blue-500 text-white shadow-xs'
-                    : 'border-transparent hover:bg-[#202b3d] text-slate-300'
-                }`}
-              >
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData(
+                      'application/json',
+                      JSON.stringify({ type: 'qalam-note', noteId: note.id, title: note.title })
+                    );
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', note.title || 'Note');
+                  }}
+                  title={
+                    !isTrashView
+                      ? language === 'id'
+                        ? 'Tahan dan geser (drag) ke folder di panel kiri untuk memindahkan'
+                        : 'Drag onto a notebook in the sidebar to move'
+                      : undefined
+                  }
+                  className={`group relative p-3 text-left border-l-4 transition-colors duration-150 select-none ${
+                    !isTrashView ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                  } ${
+                    isSelected
+                      ? 'bg-[#283852] border-blue-500 text-white shadow-xs'
+                      : 'border-transparent hover:bg-[#202b3d] text-slate-300'
+                  }`}
+                >
                 {/* Note Header: Checkbox (if todo), Title, Icons */}
                 <div className="flex items-start justify-between gap-1.5">
                   <div className="flex items-start gap-2 flex-1 min-w-0">
                     {/* To-Do interactive checkbox */}
                     {note.is_todo && (
                       <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onToggleTodo(note.id, note.todo_completed);
                         }}
-                        className="mt-0.5 text-slate-400 hover:text-blue-400 transition shrink-0"
+                        aria-label={`${t.toggle_todo_prefix} ${noteTitleDisplay}`}
+                        aria-pressed={Boolean(note.todo_completed)}
+                        title={note.todo_completed ? t.mark_incomplete : t.mark_complete}
+                        className="relative z-10 mt-0.5 text-slate-400 hover:text-blue-400 transition shrink-0 qalam-compact-touch"
                       >
                         {note.todo_completed ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400" aria-hidden="true" />
                         ) : (
-                          <Circle className="w-4 h-4 text-slate-500" />
+                          <Circle className="w-4 h-4 text-slate-400" aria-hidden="true" />
                         )}
                       </button>
                     )}
@@ -686,11 +750,11 @@ export const NoteList: React.FC<NoteListProps> = ({
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
                         {note.is_pinned && (
-                          <Pin className="w-3 h-3 text-blue-400 shrink-0 fill-blue-400" />
+                          <Pin className="w-3 h-3 text-blue-400 shrink-0 fill-blue-400" aria-hidden="true" />
                         )}
                         {note.is_kanban && (
                           <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 shrink-0 flex items-center gap-0.5">
-                            <Kanban className="w-2.5 h-2.5" />
+                            <Kanban className="w-2.5 h-2.5" aria-hidden="true" />
                             <span>KANBAN</span>
                           </span>
                         )}
@@ -698,18 +762,52 @@ export const NoteList: React.FC<NoteListProps> = ({
                           dir="auto"
                           className={`text-xs font-semibold truncate ${
                             note.todo_completed
-                              ? 'line-through text-slate-500'
+                              ? 'line-through text-slate-400'
                               : isSelected
                               ? 'text-white'
                               : 'text-slate-100'
                           }`}
                         >
-                          {note.title ||
-                            (note.is_encrypted && !isVaultUnlocked
-                              ? language === 'id'
-                                ? '[Catatan Terenkripsi E2EE]'
-                                : '[E2EE Encrypted Note]'
-                              : t.untitled_note)}
+                          <button
+                            type="button"
+                            data-note-option-index={virtualRow.index}
+                            aria-current={isSelected ? 'true' : undefined}
+                            aria-label={noteTitleDisplay}
+                            onClick={() => onSelectNote(note.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'ArrowDown') {
+                                e.preventDefault();
+                                const nextIdx = Math.min(notes.length - 1, virtualRow.index + 1);
+                                rowVirtualizer.scrollToIndex(nextIdx, { align: 'auto' });
+                                onSelectNote(notes[nextIdx].id);
+                                requestAnimationFrame(() => {
+                                  const el = parentRef.current?.querySelector(
+                                    `[data-note-option-index="${nextIdx}"]`
+                                  ) as HTMLElement | null;
+                                  el?.focus();
+                                });
+                              } else if (e.key === 'ArrowUp') {
+                                e.preventDefault();
+                                const prevIdx = Math.max(0, virtualRow.index - 1);
+                                rowVirtualizer.scrollToIndex(prevIdx, { align: 'auto' });
+                                onSelectNote(notes[prevIdx].id);
+                                requestAnimationFrame(() => {
+                                  const el = parentRef.current?.querySelector(
+                                    `[data-note-option-index="${prevIdx}"]`
+                                  ) as HTMLElement | null;
+                                  el?.focus();
+                                });
+                              }
+                            }}
+                            className="text-left max-w-full truncate after:content-[''] after:absolute after:inset-0 after:z-0 focus:outline-none focus-visible:outline-2 focus-visible:outline-blue-400 focus-visible:rounded"
+                          >
+                            {note.title ||
+                              (note.is_encrypted && !isVaultUnlocked
+                                ? language === 'id'
+                                  ? '[Catatan Terenkripsi E2EE]'
+                                  : '[E2EE Encrypted Note]'
+                                : t.untitled_note)}
+                          </button>
                         </h4>
                       </div>
 
@@ -737,7 +835,7 @@ export const NoteList: React.FC<NoteListProps> = ({
                         })()
                       ) : note.is_encrypted && !isVaultUnlocked ? (
                         <p className="text-[11px] text-amber-400/80 italic mt-0.5 leading-snug flex items-center gap-1">
-                          <Lock className="w-2.5 h-2.5 shrink-0" />
+                          <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
                           <span>
                             {language === 'id'
                               ? 'Catatan terenkripsi E2EE (Terkunci)'
@@ -753,30 +851,40 @@ export const NoteList: React.FC<NoteListProps> = ({
                   </div>
 
                   {/* Kebab Action Menu Trigger */}
-                  <div className="relative shrink-0">
+                  <div className="relative z-10 shrink-0">
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         setActiveMenuNoteId(activeMenuNoteId === note.id ? null : note.id);
                       }}
-                      className="opacity-75 sm:opacity-0 sm:group-hover:opacity-100 p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-400 hover:text-white rounded hover:bg-slate-700/60 transition"
+                      title={t.note_actions}
+                      aria-label={`${t.note_actions}: ${noteTitleDisplay}`}
+                      aria-haspopup="menu"
+                      aria-expanded={activeMenuNoteId === note.id}
+                      className="opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 group-focus-within:opacity-100 p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-400 hover:text-white rounded hover:bg-slate-700/60 transition"
                     >
-                      <MoreVertical className="w-3.5 h-3.5" />
+                      <MoreVertical className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
 
                     {/* Context Action Menu */}
                     {activeMenuNoteId === note.id && (
                       <>
                         <div
+                          aria-hidden="true"
                           className="fixed inset-0 z-40 cursor-default"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveMenuNoteId(null);
-                          }}
                         />
                         <div
+                          role="menu"
+                          aria-label={`${t.note_actions}: ${noteTitleDisplay}`}
+                          tabIndex={-1}
                           data-note-action-menu="true"
-                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              e.stopPropagation();
+                              setActiveMenuNoteId(null);
+                            }
+                          }}
                           className={`absolute right-0 top-6 z-50 w-44 rounded-lg shadow-2xl py-1 text-xs border ${
                             isLight
                               ? 'bg-white border-slate-300 text-slate-800'
@@ -786,7 +894,10 @@ export const NoteList: React.FC<NoteListProps> = ({
                         {!isTrashView ? (
                           <>
                             <button
-                              onClick={() => {
+                              type="button"
+                              role="menuitem"
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 onToggleStar(note.id, note.is_favorite);
                                 setActiveMenuNoteId(null);
                               }}
@@ -794,11 +905,14 @@ export const NoteList: React.FC<NoteListProps> = ({
                                 isLight ? 'text-slate-700' : 'text-slate-200'
                               }`}
                             >
-                              <Star className="w-3.5 h-3.5 text-amber-400" />
+                              <Star className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
                               <span>{note.is_favorite ? t.unstar : t.star}</span>
                             </button>
                             <button
-                              onClick={() => {
+                              type="button"
+                              role="menuitem"
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 onTogglePin(note.id, note.is_pinned);
                                 setActiveMenuNoteId(null);
                               }}
@@ -806,11 +920,14 @@ export const NoteList: React.FC<NoteListProps> = ({
                                 isLight ? 'text-slate-700' : 'text-slate-200'
                               }`}
                             >
-                              <Pin className="w-3.5 h-3.5 text-blue-400" />
+                              <Pin className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
                               <span>{note.is_pinned ? t.unpin : t.pin}</span>
                             </button>
                             <button
-                              onClick={() => {
+                              type="button"
+                              role="menuitem"
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 onDuplicateNote(note);
                                 setActiveMenuNoteId(null);
                               }}
@@ -818,12 +935,15 @@ export const NoteList: React.FC<NoteListProps> = ({
                                 isLight ? 'text-slate-700' : 'text-slate-200'
                               }`}
                             >
-                              <Copy className="w-3.5 h-3.5 text-slate-400" />
+                              <Copy className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                               <span>{t.duplicate}</span>
                             </button>
                             {onCopyNoteMarkdown && (
                               <button
-                                onClick={() => {
+                                type="button"
+                                role="menuitem"
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   onCopyNoteMarkdown(note);
                                   setActiveMenuNoteId(null);
                                 }}
@@ -831,13 +951,16 @@ export const NoteList: React.FC<NoteListProps> = ({
                                   isLight ? 'text-cyan-700 font-medium' : 'text-cyan-300'
                                 }`}
                               >
-                                <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                                <Copy className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
                                 <span>{language === 'id' ? 'Salin Format Markdown' : 'Copy Markdown'}</span>
                               </button>
                             )}
                             {onOpenExportNoteModal && (
                               <button
-                                onClick={() => {
+                                type="button"
+                                role="menuitem"
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   onOpenExportNoteModal(note);
                                   setActiveMenuNoteId(null);
                                 }}
@@ -845,13 +968,16 @@ export const NoteList: React.FC<NoteListProps> = ({
                                   isLight ? 'text-blue-700 font-medium' : 'text-blue-300'
                                 }`}
                               >
-                                <FileDown className="w-3.5 h-3.5 text-blue-500" />
+                                <FileDown className="w-3.5 h-3.5 text-blue-500" aria-hidden="true" />
                                 <span>{language === 'id' ? 'Ekspor Catatan...' : 'Export Note...'}</span>
                               </button>
                             )}
                             {onOpenPublishModal && (
                               <button
-                                onClick={() => {
+                                type="button"
+                                role="menuitem"
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   onOpenPublishModal(note);
                                   setActiveMenuNoteId(null);
                                 }}
@@ -859,13 +985,16 @@ export const NoteList: React.FC<NoteListProps> = ({
                                   isLight ? 'text-emerald-700 font-medium' : 'text-emerald-300'
                                 }`}
                               >
-                                <Globe className="w-3.5 h-3.5 text-emerald-400" />
+                                <Globe className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
                                 <span>{language === 'id' ? 'Publikasikan Catatan...' : 'Publish Note...'}</span>
                               </button>
                             )}
                             {onOpenInSplitScreen && (
                               <button
-                                onClick={() => {
+                                type="button"
+                                role="menuitem"
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   onOpenInSplitScreen(note.id);
                                   setActiveMenuNoteId(null);
                                 }}
@@ -873,13 +1002,16 @@ export const NoteList: React.FC<NoteListProps> = ({
                                   isLight ? 'text-purple-700 font-medium' : 'text-purple-300'
                                 }`}
                               >
-                                <Columns2 className="w-3.5 h-3.5 text-purple-400" />
+                                <Columns2 className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
                                 <span>{language === 'id' ? 'Buka Berdampingan' : 'Open Side-by-Side'}</span>
                               </button>
                             )}
                             {onCompareConflictNote && note.tags?.includes('konflik-sync') && (
                               <button
-                                onClick={() => {
+                                type="button"
+                                role="menuitem"
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   onCompareConflictNote(note);
                                   setActiveMenuNoteId(null);
                                 }}
@@ -887,39 +1019,48 @@ export const NoteList: React.FC<NoteListProps> = ({
                                   isLight ? 'text-amber-700 font-medium' : 'text-amber-300'
                                 }`}
                               >
-                                <GitCompareArrows className="w-3.5 h-3.5 text-amber-400" />
+                                <GitCompareArrows className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
                                 <span>{t.compare_with_original}</span>
                               </button>
                             )}
-                            <div className={`border-t my-1 ${isLight ? 'border-slate-200' : 'border-slate-700'}`} />
+                            <div role="separator" className={`border-t my-1 ${isLight ? 'border-slate-200' : 'border-slate-700'}`} />
                             <button
-                              onClick={() => {
+                              type="button"
+                              role="menuitem"
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 onDeleteNote(note.id);
                                 setActiveMenuNoteId(null);
                               }}
-                              className="w-full px-3 py-1.5 text-left text-red-500 hover:bg-red-600 hover:text-white flex items-center gap-2"
+                              className="w-full px-3 py-1.5 text-left text-red-400 hover:bg-red-600 hover:text-white flex items-center gap-2"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>{t.move_to_trash}</span>
                             </button>
                           </>
                         ) : (
                           <>
                             <button
-                              onClick={() => {
+                              type="button"
+                              role="menuitem"
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 if (onRestoreNote) onRestoreNote(note.id);
                                 setActiveMenuNoteId(null);
                               }}
-                              className="w-full px-3 py-1.5 text-left text-emerald-500 hover:bg-emerald-600 hover:text-white flex items-center gap-2"
+                              className="w-full px-3 py-1.5 text-left text-emerald-400 hover:bg-emerald-600 hover:text-white flex items-center gap-2"
                             >
                               <span>{t.restore_note}</span>
                             </button>
                             <button
-                              onClick={() => {
+                              type="button"
+                              role="menuitem"
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 if (onPermanentDeleteNote) onPermanentDeleteNote(note.id);
                                 setActiveMenuNoteId(null);
                               }}
-                              className="w-full px-3 py-1.5 text-left text-red-500 hover:bg-red-600 hover:text-white flex items-center gap-2"
+                              className="w-full px-3 py-1.5 text-left text-red-400 hover:bg-red-600 hover:text-white flex items-center gap-2"
                             >
                               <span>{t.delete_forever}</span>
                             </button>
@@ -932,12 +1073,12 @@ export const NoteList: React.FC<NoteListProps> = ({
                 </div>
 
                 {/* Footer of note item: Date, Tags, Badges */}
-                <div className="flex items-center justify-between mt-2 text-[10px] text-slate-500">
+                <div className="flex items-center justify-between mt-2 text-[10px] text-slate-400">
                   <div className="flex items-center gap-2">
                     <span>{formatNoteDate(note.updated_time)}</span>
                     {note.is_todo && note.todo_due > 0 && (
                       <span className="flex items-center gap-0.5 text-amber-400">
-                        <Calendar className="w-2.5 h-2.5" />
+                        <Calendar className="w-2.5 h-2.5" aria-hidden="true" />
                         {formatGeneralDate(note.todo_due, dateFormat, language)}
                       </span>
                     )}
@@ -954,7 +1095,7 @@ export const NoteList: React.FC<NoteListProps> = ({
                             : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
                         }`}
                       >
-                        <AlertTriangle className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                        <AlertTriangle className="w-2.5 h-2.5 text-amber-400 shrink-0" aria-hidden="true" />
                         <span>{t.conflict_badge_label}</span>
                       </span>
                     )}
@@ -962,25 +1103,30 @@ export const NoteList: React.FC<NoteListProps> = ({
                     {/* E2EE badge */}
                     {note.is_encrypted && (
                       <span title={language === 'id' ? 'Terenkripsi E2EE' : 'E2EE Encrypted'}>
-                        <Lock className="w-2.5 h-2.5 text-amber-400" />
+                        <Lock className="w-2.5 h-2.5 text-amber-400" aria-hidden="true" />
+                        <span className="sr-only">{language === 'id' ? 'Terenkripsi E2EE' : 'E2EE Encrypted'}</span>
                       </span>
                     )}
 
                     {/* Published to Web (GAS) badge */}
                     {note.published_info?.is_published && (
                       <span title={language === 'id' ? 'Dipublikasikan ke Web' : 'Published to Web'}>
-                        <Globe className="w-2.5 h-2.5 text-emerald-400" />
+                        <Globe className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
+                        <span className="sr-only">{language === 'id' ? 'Dipublikasikan ke Web' : 'Published to Web'}</span>
                       </span>
                     )}
 
                     {/* Star badge */}
                     {note.is_favorite && (
-                      <Star className="w-2.5 h-2.5 text-amber-300 fill-amber-300" />
+                      <span title={t.starred}>
+                        <Star className="w-2.5 h-2.5 text-amber-300 fill-amber-300" aria-hidden="true" />
+                        <span className="sr-only">{t.starred}</span>
+                      </span>
                     )}
 
                     {/* Tags (Unboxed zero-pill text) */}
                     {note.tags && note.tags.length > 0 && (
-                      <span className="text-slate-400 font-mono truncate max-w-[85px]">
+                      <span className="text-slate-300 font-mono truncate max-w-[85px]">
                         #{note.tags[0]}
                       </span>
                     )}
@@ -997,10 +1143,12 @@ export const NoteList: React.FC<NoteListProps> = ({
       {isMobile && onNewNote && !isTrashView && (
         <>
           {showFabMenu && (
-            <div
-              className="fixed inset-0 z-15 bg-black/30 backdrop-blur-[1px] animate-in fade-in duration-150"
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={t.close}
+              className="fixed inset-0 z-15 bg-black/30 backdrop-blur-[1px] animate-in fade-in duration-150 w-full h-full cursor-default"
               onClick={() => setShowFabMenu(false)}
-              aria-hidden="true"
             />
           )}
           <div className="fixed bottom-16 right-4 z-20 flex flex-col items-end gap-2">
@@ -1019,7 +1167,7 @@ export const NoteList: React.FC<NoteListProps> = ({
                         : 'bg-[#1e2739] text-purple-300 border border-slate-700 shadow-xl hover:bg-[#253248]'
                     }`}
                   >
-                    <Sparkles className="w-4 h-4 text-purple-500 shrink-0" />
+                    <Sparkles className="w-4 h-4 text-purple-500 shrink-0" aria-hidden="true" />
                     <span>{language === 'id' ? 'Galeri Templat' : 'Templates Gallery'}</span>
                   </button>
                 )}
@@ -1036,7 +1184,7 @@ export const NoteList: React.FC<NoteListProps> = ({
                         : 'bg-[#1e2739] text-emerald-300 border border-slate-700 shadow-xl hover:bg-[#253248]'
                     }`}
                   >
-                    <Calendar className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <Calendar className="w-4 h-4 text-emerald-500 shrink-0" aria-hidden="true" />
                     <span>{language === 'id' ? 'Catatan Harian Hari Ini' : "Today's Daily Note"}</span>
                   </button>
                 )}
@@ -1053,7 +1201,7 @@ export const NoteList: React.FC<NoteListProps> = ({
                         : 'bg-[#1e2739] text-indigo-300 border border-slate-700 shadow-xl hover:bg-[#253248]'
                     }`}
                   >
-                    <Kanban className="w-4 h-4 text-indigo-500 shrink-0" />
+                    <Kanban className="w-4 h-4 text-indigo-500 shrink-0" aria-hidden="true" />
                     <span>{language === 'id' ? 'Papan Kanban Baru' : 'New Kanban Board'}</span>
                   </button>
                 )}
@@ -1070,7 +1218,7 @@ export const NoteList: React.FC<NoteListProps> = ({
                         : 'bg-[#1e2739] text-amber-300 border border-slate-700 shadow-xl hover:bg-[#253248]'
                     }`}
                   >
-                    <CheckSquare className="w-4 h-4 text-amber-500 shrink-0" />
+                    <CheckSquare className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />
                     <span>{t.new_todo}</span>
                   </button>
                 )}
@@ -1086,7 +1234,7 @@ export const NoteList: React.FC<NoteListProps> = ({
                       : 'bg-[#1e2739] text-blue-300 border border-slate-700 shadow-xl hover:bg-[#253248]'
                   }`}
                 >
-                  <FileText className="w-4 h-4 text-blue-500 shrink-0" />
+                  <FileText className="w-4 h-4 text-blue-500 shrink-0" aria-hidden="true" />
                   <span>{t.new_note}</span>
                 </button>
               </div>
@@ -1101,9 +1249,10 @@ export const NoteList: React.FC<NoteListProps> = ({
                 }
               }}
               aria-label={t.new_note}
+              aria-expanded={onNewTodo || onNewKanban || onOpenDailyNote || onOpenTemplates ? showFabMenu : undefined}
               className="w-12 h-12 rounded-full bg-blue-600 hover:bg-blue-500 active:scale-90 text-white shadow-xl shadow-blue-900/40 flex items-center justify-center transition-transform"
             >
-              <Plus className={`w-5 h-5 transition-transform duration-200 ${showFabMenu ? 'rotate-45' : ''}`} />
+              <Plus className={`w-5 h-5 transition-transform duration-200 ${showFabMenu ? 'rotate-45' : ''}`} aria-hidden="true" />
             </button>
           </div>
         </>
@@ -1136,6 +1285,6 @@ export const NoteList: React.FC<NoteListProps> = ({
           theme={theme}
         />
       )}
-    </div>
+    </section>
   );
 };

@@ -81,6 +81,7 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
   // Table of Contents & Content container
   const [isTocOpen, setIsTocOpen] = useState(true);
   const contentContainerRef = useRef<HTMLDivElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   // Anti Copy-Paste Protection State
   const isCopyDisabled = Boolean(
@@ -141,7 +142,11 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
   // Sync bundle on prop update
   useEffect(() => {
     setActiveBundle(initialBundle);
-    setIsUnlocked(!initialBundle?.is_encrypted);
+    const needsUnlock = Boolean(initialBundle?.is_encrypted);
+    setIsUnlocked(!needsUnlock);
+    if (needsUnlock) {
+      requestAnimationFrame(() => passwordInputRef.current?.focus());
+    }
   }, [initialBundle]);
 
   // Unlock password-protected bundle
@@ -343,42 +348,48 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
     }, 1600);
   };
 
-  // Intercept WikiLink clicks inside rendered HTML content
-  const handleContentClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement;
-    const anchor = target.closest('a');
-    if (!anchor || !activeBundle) return;
+  // Intercept WikiLink clicks inside rendered HTML content via DOM listener
+  useEffect(() => {
+    const container = contentContainerRef.current;
+    if (!container) return;
 
-    // 1. Check data-wikilink attribute
-    const wikilinkTitle = anchor.getAttribute('data-wikilink');
-    const href = anchor.getAttribute('href') || '';
+    const handleContainerClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest('a');
+      if (!anchor || !activeBundle) return;
 
-    let matchedNote: WikiNoteItem | undefined;
+      const wikilinkTitle = anchor.getAttribute('data-wikilink');
+      const href = anchor.getAttribute('href') || '';
 
-    if (wikilinkTitle) {
-      const cleanTarget = wikilinkTitle.toLowerCase().trim();
-      matchedNote = uniqueNotes.find((n) => n.title.toLowerCase().trim() === cleanTarget);
-    } else if (href.startsWith('#wikilink-') || href.startsWith('wikilink:')) {
-      const targetSlug = href.replace(/^#wikilink-|^wikilink:/, '').toLowerCase().trim();
-      matchedNote = uniqueNotes.find(
-        (n) => n.slug === targetSlug || n.title.toLowerCase().trim() === targetSlug
-      );
-    } else if (href.startsWith('#') && href.length > 1) {
-      // Internal anchor scroll to heading
-      const targetId = href.slice(1);
-      const targetElement = document.getElementById(targetId);
-      if (targetElement) {
-        e.preventDefault();
-        handleScrollToHeading(targetId);
-        return;
+      let matchedNote: WikiNoteItem | undefined;
+
+      if (wikilinkTitle) {
+        const cleanTarget = wikilinkTitle.toLowerCase().trim();
+        matchedNote = uniqueNotes.find((n) => n.title.toLowerCase().trim() === cleanTarget);
+      } else if (href.startsWith('#wikilink-') || href.startsWith('wikilink:')) {
+        const targetSlug = href.replace(/^#wikilink-|^wikilink:/, '').toLowerCase().trim();
+        matchedNote = uniqueNotes.find(
+          (n) => n.slug === targetSlug || n.title.toLowerCase().trim() === targetSlug
+        );
+      } else if (href.startsWith('#') && href.length > 1) {
+        const targetId = href.slice(1);
+        const targetElement = document.getElementById(targetId);
+        if (targetElement) {
+          e.preventDefault();
+          handleScrollToHeading(targetId);
+          return;
+        }
       }
-    }
 
-    if (matchedNote) {
-      e.preventDefault();
-      navigateToNote(matchedNote.id);
-    }
-  };
+      if (matchedNote) {
+        e.preventDefault();
+        navigateToNote(matchedNote.id);
+      }
+    };
+
+    container.addEventListener('click', handleContainerClick);
+    return () => container.removeEventListener('click', handleContainerClick);
+  }, [activeBundle, uniqueNotes, activeNoteId, historyStack, historyIndex]);
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(window.location.href);
@@ -466,31 +477,32 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
           }`}
         >
           <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center shadow-inner">
-            <Lock className="w-7 h-7" />
+            <Lock className="w-7 h-7" aria-hidden="true" />
           </div>
 
           <div>
             <h2 className={`text-lg font-bold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
               {activeBundle.title}
             </h2>
-            <p className={`text-xs mt-1 ${isLight ? 'text-slate-500' : 'text-slate-300'}`}>
+            <p className={`text-xs mt-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
               Wiki ini dilindungi kata sandi dengan enkripsi ujung-ke-ujung (Zero-Knowledge AES-GCM 256).
             </p>
           </div>
 
           <form onSubmit={handleUnlockPassword} className="space-y-3.5 text-left">
             <div>
-              <label className={`block text-xs font-semibold mb-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+              <label htmlFor="wiki-unlock-password" className={`block text-xs font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                 Masukkan Kata Sandi Pembuka:
               </label>
               <div className="relative">
-                <KeyRound className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <KeyRound className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                 <input
+                  id="wiki-unlock-password"
+                  ref={passwordInputRef}
                   type="password"
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
                   placeholder="••••••••"
-                  autoFocus
                   className={`w-full pl-9 pr-3 py-2 rounded-xl border text-xs focus:ring-1 focus:ring-amber-500 focus:outline-hidden ${
                     isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-[#0f172a] border-slate-700 text-white'
                   }`}
@@ -499,8 +511,8 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
             </div>
 
             {passwordError && (
-              <p className="text-xs text-rose-400 flex items-center gap-1">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <p role="alert" className="text-xs text-rose-400 flex items-center gap-1">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{passwordError}</span>
               </p>
             )}
@@ -514,7 +526,7 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
                 <span>Mendekripsi Dokumen...</span>
               ) : (
                 <>
-                  <ShieldCheck className="w-4 h-4" />
+                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                   <span>Buka Akses Wiki</span>
                 </>
               )}
@@ -522,7 +534,7 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
           </form>
 
           <div className={`pt-2 border-t ${isLight ? 'border-slate-200' : 'border-slate-700/80'}`}>
-            <button onClick={onBackToApp} className={`text-xs hover:underline ${isLight ? 'text-slate-500' : 'text-slate-400 hover:text-white'}`}>
+            <button type="button" onClick={onBackToApp} className={`text-xs hover:underline ${isLight ? 'text-slate-600' : 'text-slate-300 hover:text-white'}`}>
               ← Kembali ke Aplikasi Qalam
             </button>
           </div>
@@ -562,6 +574,7 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
             <div key={folder.id} className="relative">
               <button
                 type="button"
+                aria-expanded={!isCollapsed}
                 onClick={() => toggleFolderCollapse(folder.id)}
                 style={{ paddingLeft: `${Math.max(8, 8 + level * 14)}px` }}
                 className={`w-full flex items-center justify-between pr-2.5 py-1.5 rounded-lg text-xs font-semibold transition group ${
@@ -571,13 +584,13 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className={isLight ? 'text-slate-500' : 'text-slate-400 group-hover:text-slate-200'}>
-                    {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  <span aria-hidden="true" className={isLight ? 'text-slate-500' : 'text-slate-400 group-hover:text-slate-200'}>
+                    {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />}
                   </span>
                   {isCollapsed ? (
-                    <Folder className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                    <Folder className="w-3.5 h-3.5 text-blue-400 shrink-0" aria-hidden="true" />
                   ) : (
-                    <FolderOpen className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                    <FolderOpen className="w-3.5 h-3.5 text-blue-400 shrink-0" aria-hidden="true" />
                   )}
                   <span className="truncate">{folder.title}</span>
                 </div>
@@ -595,6 +608,7 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
             <button
               key={note.id}
               type="button"
+              aria-current={isSelected ? 'page' : undefined}
               onClick={() => navigateToNote(note.id)}
               style={{
                 paddingLeft: `${Math.max(
@@ -614,9 +628,10 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
             >
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 {note.is_kanban ? (
-                  <KanbanIcon className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <KanbanIcon className="w-3.5 h-3.5 text-indigo-400 shrink-0" aria-hidden="true" />
                 ) : (
                   <FileText
+                    aria-hidden="true"
                     className={`w-3.5 h-3.5 shrink-0 ${
                       isSelected
                         ? isLight
@@ -704,26 +719,29 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={() => setIsMobileSidebarOpen(false)}
+            aria-label="Tutup navigasi wiki"
             className={`md:hidden p-1.5 rounded-lg transition ${
               isLight ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         {/* Live Search Input */}
         <div className={`p-3 border-b shrink-0 ${isLight ? 'border-slate-200' : 'border-slate-800'}`}>
           <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Cari halaman wiki"
               placeholder="Cari halaman wiki..."
               className={`w-full pl-8 pr-3 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-blue-500 focus:outline-hidden transition ${
-                isLight ? 'bg-slate-100 border-slate-200 text-slate-900 placeholder-slate-400 focus:bg-white' : 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-400 focus:border-blue-500'
+                isLight ? 'bg-slate-100 border-slate-200 text-slate-900 placeholder-slate-500 focus:bg-white' : 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-400 focus:border-blue-500'
               }`}
             />
           </div>
@@ -734,18 +752,19 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
           {searchQuery.trim() ? (
             <div className="space-y-1">
               <span className={`text-[10px] font-bold uppercase tracking-wider px-2 ${
-                isLight ? 'text-slate-400' : 'text-slate-400'
+                isLight ? 'text-slate-600' : 'text-slate-400'
               }`}>
                 Hasil Pencarian ({filteredNotes.length})
               </span>
               {filteredNotes.length === 0 ? (
-                <div className={`p-4 text-center text-xs ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                <div className={`p-4 text-center text-xs ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                   Tidak ada halaman yang cocok
                 </div>
               ) : (
                 filteredNotes.map((note) => (
                   <button
                     key={note.id}
+                    type="button"
                     onClick={() => navigateToNote(note.id)}
                     className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left transition ${
                       note.id === activeNoteId
@@ -757,7 +776,7 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
                         : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
                     }`}
                   >
-                    <FileText className="w-3 h-3 text-slate-400 shrink-0" />
+                    <FileText className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
                     <span className="truncate">{note.title}</span>
                   </button>
                 ))
@@ -776,21 +795,23 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
         >
           {/* Theme switcher */}
           <button
+            type="button"
             onClick={() => setTheme(isLight ? 'dark' : 'light')}
             className={`p-1.5 rounded-lg border flex items-center gap-1.5 text-xs font-medium transition ${
               isLight ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' : 'bg-[#1e293b] border-slate-700 text-slate-200 hover:bg-slate-800 hover:text-white'
             }`}
             title="Ganti Tema"
           >
-            {isLight ? <Moon className="w-3.5 h-3.5 text-blue-500" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
+            {isLight ? <Moon className="w-3.5 h-3.5 text-blue-500" aria-hidden="true" /> : <Sun className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />}
             <span className="text-[11px]">{isLight ? 'Dark' : 'Light'}</span>
           </button>
 
           <button
+            type="button"
             onClick={onBackToApp}
             className="flex items-center gap-1 text-[11px] text-blue-400 hover:text-blue-300 hover:underline"
           >
-            <ArrowLeft className="w-3 h-3" />
+            <ArrowLeft className="w-3 h-3" aria-hidden="true" />
             <span>Kembali ke App</span>
           </button>
         </div>
@@ -798,9 +819,12 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
 
       {/* Backdrop for mobile drawer */}
       {isMobileSidebarOpen && (
-        <div
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Tutup menu navigasi wiki"
           onClick={() => setIsMobileSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-xs md:hidden"
+          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-xs md:hidden w-full h-full cursor-default"
         />
       )}
 
@@ -815,55 +839,62 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             {/* Mobile Sidebar Hamburger */}
             <button
+              type="button"
               onClick={() => setIsMobileSidebarOpen(true)}
+              aria-label="Buka navigasi wiki"
+              aria-expanded={isMobileSidebarOpen}
               className={`md:hidden p-1.5 rounded-lg transition ${
-                isLight ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'
               }`}
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-4 h-4" aria-hidden="true" />
             </button>
 
             {/* History Back & Forward */}
             <div className="flex items-center gap-0.5">
               <button
+                type="button"
                 onClick={handleHistoryBack}
                 disabled={historyIndex <= 0}
                 className={`p-1 rounded-md disabled:opacity-30 transition ${
-                  isLight ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'
                 }`}
                 title="Halaman Sebelumnya"
+                aria-label="Halaman Sebelumnya"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
               <button
+                type="button"
                 onClick={handleHistoryForward}
                 disabled={historyIndex >= historyStack.length - 1}
                 className={`p-1 rounded-md disabled:opacity-30 transition ${
-                  isLight ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'
                 }`}
                 title="Halaman Berikutnya"
+                aria-label="Halaman Berikutnya"
               >
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
 
             {/* Breadcrumbs Navigation */}
-            <nav className={`flex items-center gap-1.5 text-xs truncate ml-2 ${
+            <nav aria-label="Breadcrumb" className={`flex items-center gap-1.5 text-xs truncate ml-2 ${
               isLight ? 'text-slate-600' : 'text-slate-300'
             }`}>
               <span className={`flex items-center gap-1 font-semibold ${
                 isLight ? 'text-slate-800' : 'text-slate-200'
               }`}>
-                <Home className="w-3 h-3 text-emerald-400" />
+                <Home className="w-3 h-3 text-emerald-400" aria-hidden="true" />
                 <span className="hidden sm:inline">{activeBundle?.title}</span>
               </span>
               {breadcrumbs.map((crumb) => (
                 <React.Fragment key={crumb.id}>
-                  <span className={isLight ? 'text-slate-400' : 'text-slate-500'}>/</span>
+                  <span className={isLight ? 'text-slate-500' : 'text-slate-400'} aria-hidden="true">/</span>
                   <span className="truncate">{crumb.title}</span>
                 </React.Fragment>
               ))}
-              <span className={isLight ? 'text-slate-400' : 'text-slate-500'}>/</span>
+              <span className={isLight ? 'text-slate-500' : 'text-slate-400'} aria-hidden="true">/</span>
               <span className={`font-bold truncate ${isLight ? '!text-slate-900' : '!text-white'}`}>
                 {currentNote?.title}
               </span>
@@ -874,19 +905,22 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
             {/* Table of Contents toggle button */}
             {headings.length > 0 && (
               <button
+                type="button"
                 onClick={() => setIsTocOpen((prev) => !prev)}
+                aria-expanded={isTocOpen}
                 className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition ${
                   isTocOpen
                     ? isLight
                       ? 'bg-blue-50 text-blue-700 border-blue-200'
                       : 'bg-blue-600/25 text-blue-300 border-blue-500/50'
                     : isLight
-                    ? 'bg-slate-100 border-slate-300 text-slate-600'
+                    ? 'bg-slate-100 border-slate-300 text-slate-700'
                     : 'bg-[#1e293b] border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800'
                 }`}
                 title="Daftar Isi (Table of Contents)"
+                aria-label="Daftar Isi (Table of Contents)"
               >
-                <List className="w-3.5 h-3.5" />
+                <List className="w-3.5 h-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Daftar Isi</span>
               </button>
             )}
@@ -897,17 +931,19 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
                 className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[11px] font-semibold"
                 title="Penyalinan konten dinonaktifkan oleh penulis"
               >
-                <CopySlash className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <CopySlash className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
                 <span>Anti-Salin</span>
               </div>
             )}
 
             {/* Share Link */}
             <button
+              type="button"
               onClick={handleCopyLink}
+              aria-label="Bagikan tautan wiki"
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-semibold text-xs transition shadow-xs"
             >
-              {copied ? <Check className="w-3 h-3 text-emerald-200" /> : <Share2 className="w-3 h-3" />}
+              {copied ? <Check className="w-3 h-3 text-emerald-200" aria-hidden="true" /> : <Share2 className="w-3 h-3" aria-hidden="true" />}
               <span className="hidden sm:inline">{copied ? 'Tersalin!' : 'Bagikan'}</span>
             </button>
           </div>
@@ -918,7 +954,6 @@ export const PublicWikiReaderView: React.FC<PublicWikiReaderViewProps> = ({
           {/* Main Document Reading Column */}
           <main
             ref={contentContainerRef}
-            onClick={handleContentClick}
             className="flex-1 overflow-y-auto px-4 sm:px-8 py-8 sm:py-12 custom-scrollbar"
           >
             <article

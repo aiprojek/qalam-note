@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { Tag as TagIcon, X } from 'lucide-react';
 import type { AppLanguage } from '../../types';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface NewTagModalProps {
   isOpen: boolean;
@@ -19,6 +21,9 @@ export const NewTagModal: React.FC<NewTagModalProps> = ({
 }) => {
   const [tagInput, setTagInput] = useState('');
   const [error, setError] = useState('');
+  const tagInputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useFocusTrap<HTMLDivElement>(isOpen, onClose, { initialFocusRef: tagInputRef });
+  const t = getT(language);
 
   if (!isOpen) return null;
 
@@ -43,31 +48,47 @@ export const NewTagModal: React.FC<NewTagModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 select-none">
-      <div className="w-full max-w-sm rounded-xl bg-[#202b3e] border border-slate-700 shadow-2xl text-slate-100 overflow-hidden">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-tag-modal-title"
+        className="w-full max-w-sm rounded-xl bg-[#202b3e] border border-slate-700 shadow-2xl text-slate-100 overflow-hidden"
+      >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-700/80 bg-[#1a2333]">
           <div className="flex items-center gap-2">
-            <TagIcon className="w-4 h-4 text-blue-400" />
-            <h3 className="text-xs font-semibold">
+            <TagIcon className="w-4 h-4 text-blue-400" aria-hidden="true" />
+            <h3 id="new-tag-modal-title" className="text-xs font-semibold">
               {isId ? 'Buat Tag Baru' : 'New Tag'}
             </h3>
           </div>
-          <button onClick={onClose} className="p-1 rounded text-slate-400 hover:text-white">
-            <X className="w-4 h-4" />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.close}
+            className="p-1 rounded text-slate-400 hover:text-white"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 space-y-3.5 text-xs">
           {error && (
-            <div className="p-2 rounded bg-red-950/60 border border-red-500/50 text-red-300 text-[11px]">
+            <div
+              role="alert"
+              className="p-2 rounded bg-red-950/60 border border-red-500/50 text-red-300 text-[11px]"
+            >
               {error}
             </div>
           )}
 
           <div>
-            <label className="block text-slate-300 font-medium mb-1">
+            <label htmlFor="new-tag-name-input" className="block text-slate-300 font-medium mb-1">
               {isId ? 'Nama Tag:' : 'Tag Name:'}
             </label>
             <input
+              id="new-tag-name-input"
+              ref={tagInputRef}
               type="text"
               value={tagInput}
               onChange={(e) => {
@@ -75,10 +96,9 @@ export const NewTagModal: React.FC<NewTagModalProps> = ({
                 if (error) setError('');
               }}
               placeholder={isId ? 'Contoh: penting, proyek, referensi' : 'e.g. important, project, reference'}
-              autoFocus
-              className="w-full bg-slate-900 text-xs text-slate-200 px-3 py-2 rounded border border-slate-700 focus:border-blue-500 focus:outline-none"
+              className="w-full bg-slate-900 text-xs text-slate-200 placeholder:text-slate-400 px-3 py-2 rounded border border-slate-700 focus:border-blue-500 focus:outline-none"
             />
-            <p className="text-[10px] text-slate-500 mt-1">
+            <p className="text-[10px] text-slate-400 mt-1">
               {isId
                 ? 'Hanya huruf, angka, dan tanda hubung (-).'
                 : 'Letters, numbers, and hyphens (-) only.'}

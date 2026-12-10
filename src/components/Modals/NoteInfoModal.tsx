@@ -1,8 +1,9 @@
 import React from 'react';
 import { Info, X, Copy, Check } from 'lucide-react';
 import type { Note, Folder, DateFormatOption, TimeFormatOption, AppLanguage } from '../../types';
-import { formatDateTime } from '../../utils/i18n';
+import { formatDateTime, getT } from '../../utils/i18n';
 import { BacklinksPanel } from '../BacklinksPanel';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 
 interface NoteInfoModalProps {
   note: Note;
@@ -26,6 +27,8 @@ export const NoteInfoModal: React.FC<NoteInfoModalProps> = ({
   language = 'id',
 }) => {
   const [copiedId, setCopiedId] = React.useState(false);
+  const dialogRef = useFocusTrap<HTMLDivElement>(true, onClose);
+  const t = getT(language);
 
   const handleCopyId = () => {
     navigator.clipboard.writeText(note.id);
@@ -37,16 +40,27 @@ export const NoteInfoModal: React.FC<NoteInfoModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 select-none">
-      <div className="w-full max-w-md rounded-xl bg-[#202b3e] border border-slate-700 shadow-2xl text-slate-100 overflow-hidden text-xs">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="note-info-modal-title"
+        className="w-full max-w-md rounded-xl bg-[#202b3e] border border-slate-700 shadow-2xl text-slate-100 overflow-hidden text-xs"
+      >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-700/80 bg-[#1a2333]">
           <div className="flex items-center gap-2">
-            <Info className="w-4 h-4 text-blue-400" />
-            <h3 className="font-semibold text-white">
+            <Info className="w-4 h-4 text-blue-400" aria-hidden="true" />
+            <h3 id="note-info-modal-title" className="font-semibold text-white">
               {language === 'id' ? 'Properti Catatan' : 'Note Properties'}
             </h3>
           </div>
-          <button onClick={onClose} className="p-1 rounded text-slate-400 hover:text-white">
-            <X className="w-4 h-4" />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.close}
+            className="p-1 rounded text-slate-400 hover:text-white"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -61,11 +75,13 @@ export const NoteInfoModal: React.FC<NoteInfoModalProps> = ({
             <div className="col-span-2 flex items-center justify-between font-mono text-[11px] text-slate-300">
               <span className="truncate">{note.id}</span>
               <button
+                type="button"
                 onClick={handleCopyId}
+                aria-label={language === 'id' ? 'Salin ID catatan' : 'Copy note ID'}
                 className="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 ml-1"
-                title="Copy ID"
+                title={language === 'id' ? 'Salin ID' : 'Copy ID'}
               >
-                {copiedId ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                {copiedId ? <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" /> : <Copy className="w-3 h-3" aria-hidden="true" />}
               </button>
             </div>
           </div>
@@ -134,6 +150,7 @@ export const NoteInfoModal: React.FC<NoteInfoModalProps> = ({
 
         <div className="flex items-center justify-end px-4 py-2.5 border-t border-slate-700/80 bg-[#1a2333]">
           <button
+            type="button"
             onClick={onClose}
             className="px-4 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium"
           >

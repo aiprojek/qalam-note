@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useId, useState, useMemo } from 'react';
 import {
   Globe,
   X,
@@ -8,15 +8,11 @@ import {
   RefreshCw,
   Trash2,
   Lock,
-  BookOpen,
   FolderTree,
-  FileText,
   AlertCircle,
   HelpCircle,
-  Sparkles,
   KeyRound,
   ShieldCheck,
-  ChevronRight,
   CopySlash,
   AlertTriangle,
   Eye,
@@ -30,6 +26,8 @@ import { encryptWithPassword } from '../../services/crypto';
 import { markdownToHtml, wrapTablesWithScrollContainer, sanitizeHtml } from '../../utils/markdown';
 import { getNoteDirection } from '../../utils/rtl';
 import { kanbanDataToHtml, markdownToKanbanData } from '../../utils/kanbanSerializer';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface PublishWikiModalProps {
   initialFolder: Folder;
@@ -61,6 +59,18 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
   theme = 'qalam-dark',
 }) => {
   const isId = language === 'id';
+  const t = getT(language);
+  const headingId = useId();
+  const folderSelectId = useId();
+  const wikiTitleId = useId();
+  const descInputId = useId();
+  const landingNoteSelectId = useId();
+  const authorId = useId();
+  const gasUrlId = useId();
+  const publishTokenId = useId();
+  const pwdId = useId();
+  const confirmPwdId = useId();
+  const modalRef = useFocusTrap<HTMLDivElement>(true, onClose);
   const isLight =
     theme === 'qalam-light' ||
     theme === 'light' ||
@@ -454,6 +464,10 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
       }`}
     >
       <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
         className={`w-full max-w-2xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[94vh] sm:max-h-[90vh] transition-colors ${
           isLight
             ? 'bg-white border-slate-300 text-slate-800'
@@ -470,19 +484,20 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <div
+              aria-hidden="true"
               className={`p-2 rounded-xl shrink-0 ${
                 isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/15 text-emerald-400'
               }`}
             >
-              <Globe className="w-5 h-5" />
+              <Globe className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className={`text-sm sm:text-base font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                <h3 id={headingId} className={`text-sm sm:text-base font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                   {isId ? 'Publikasi Folder sebagai Wiki Interaktif' : 'Publish Notebook as Interactive Wiki'}
                 </h3>
               </div>
-              <p className={`text-[11px] sm:text-xs truncate ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              <p className={`text-[11px] sm:text-xs truncate ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                 {isId
                   ? 'Digital Garden dengan sidebar hierarki, pencarian instan, & navigasi WikiLink tanpa reload'
                   : 'Digital Garden with hierarchical tree, instant search, and seamless SPA WikiLinks'}
@@ -491,15 +506,16 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            aria-label="Tutup"
+            aria-label={t.close}
             className={`p-2 rounded-lg transition min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0 ${
               isLight
-                ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/80'
-                : 'text-slate-400 hover:text-white hover:bg-slate-700/80'
+                ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/80'
+                : 'text-slate-300 hover:text-white hover:bg-slate-700/80'
             }`}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -556,11 +572,12 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
             }`}
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <label className="font-bold text-xs flex items-center gap-1.5">
-                <FolderTree className="w-3.5 h-3.5 text-blue-400" />
+              <label htmlFor={folderSelectId} className="font-bold text-xs flex items-center gap-1.5">
+                <FolderTree className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
                 <span>{isId ? 'Buku Catatan yang Dipublikasikan:' : 'Notebook to Publish:'}</span>
               </label>
               <select
+                id={folderSelectId}
                 value={selectedFolderId}
                 onChange={(e) => {
                   const newId = e.target.value;
@@ -611,10 +628,11 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
           {/* Wiki Title & Description */}
           <div className="space-y-3">
             <div>
-              <label className="block font-semibold mb-1">
+              <label htmlFor={wikiTitleId} className="block font-semibold mb-1">
                 {isId ? 'Judul Publikasi Wiki:' : 'Wiki Title:'}
               </label>
               <input
+                id={wikiTitleId}
                 type="text"
                 value={wikiTitle}
                 onChange={(e) => setWikiTitle(e.target.value)}
@@ -628,10 +646,11 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
             </div>
 
             <div>
-              <label className="block font-semibold mb-1">
+              <label htmlFor={descInputId} className="block font-semibold mb-1">
                 {isId ? 'Deskripsi Ringkas (Opsional):' : 'Short Description (Optional):'}
               </label>
               <input
+                id={descInputId}
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -650,10 +669,11 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
 
             {/* Landing Note (Beranda Utama) */}
             <div>
-              <label className="block font-semibold mb-1">
+              <label htmlFor={landingNoteSelectId} className="block font-semibold mb-1">
                 {isId ? 'Halaman Beranda Utama (Landing / Index Note):' : 'Landing / Index Note:'}
               </label>
               <select
+                id={landingNoteSelectId}
                 value={landingNoteId}
                 onChange={(e) => setLandingNoteId(e.target.value)}
                 className={`w-full px-3 py-2 rounded-xl border text-xs font-medium focus:ring-1 focus:ring-blue-500 focus:outline-hidden ${
@@ -668,7 +688,7 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
                   </option>
                 ))}
               </select>
-              <p className="text-[11px] text-slate-400 mt-1">
+              <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                 {isId
                   ? 'Halaman yang pertama kali terbuka saat pengunjung membuka tautan Wiki ini.'
                   : 'The page that opens automatically when readers visit this Wiki.'}
@@ -679,10 +699,11 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
           {/* Author & GAS URL */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold mb-1">
+              <label htmlFor={authorId} className="block font-semibold mb-1">
                 {isId ? 'Nama Penulis:' : 'Author Name:'}
               </label>
               <input
+                id={authorId}
                 type="text"
                 value={authorName}
                 onChange={(e) => setAuthorName(e.target.value)}
@@ -692,7 +713,7 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
                     : 'bg-[#141b27] border-slate-700 text-slate-100'
                 }`}
               />
-              <label className="flex items-center gap-1.5 mt-1.5 cursor-pointer select-none text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
+              <label className={`flex items-center gap-1.5 mt-1.5 cursor-pointer select-none text-[11px] ${isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-300 hover:text-white'}`}>
                 <input
                   type="checkbox"
                   checked={saveAsDefaultAuthor}
@@ -713,7 +734,7 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
                   <>
                     <div className="flex items-center justify-between mb-1">
                       <div className="flex items-center gap-1.5">
-                        <label className="font-semibold">{isId ? 'URL Endpoint Publikasi:' : 'Publishing Endpoint URL:'}</label>
+                        <label htmlFor={gasUrlId} className="font-semibold">{isId ? 'URL Endpoint Publikasi:' : 'Publishing Endpoint URL:'}</label>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">
                           {providerName}
                         </span>
@@ -723,11 +744,12 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
                         onClick={onOpenGASHelp}
                         className="text-[11px] text-blue-400 hover:underline flex items-center gap-0.5 cursor-pointer"
                       >
-                        <HelpCircle className="w-3 h-3" />
+                        <HelpCircle className="w-3 h-3" aria-hidden="true" />
                         <span>{isId ? 'Panduan Setup & Skrip' : 'Setup Guide & Scripts'}</span>
                       </button>
                     </div>
                     <input
+                      id={gasUrlId}
                       type="url"
                       value={gasUrl}
                       onChange={(e) => {
@@ -759,8 +781,8 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
           {gasUrl.trim() !== '' && (
             <div>
               <div className="flex items-center justify-between mb-1 flex-wrap gap-1">
-                <label className="font-semibold flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <label htmlFor={publishTokenId} className="font-semibold flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
                   <span>{isId ? 'Token Publikasi (Rahasia Tulis/Hapus):' : 'Publishing Token (Write/Delete Secret):'}</span>
                 </label>
                 <span className={`text-[10px] font-mono ${publishToken.trim() ? 'text-emerald-500' : 'text-amber-500 font-semibold'}`}>
@@ -769,6 +791,7 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
               </div>
               <div className="relative">
                 <input
+                  id={publishTokenId}
                   type={showPublishToken ? 'text' : 'password'}
                   value={publishToken}
                   onChange={(e) => setPublishToken(e.target.value)}
@@ -786,12 +809,13 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowPublishToken((v) => !v)}
-                  aria-label={showPublishToken ? 'Hide token' : 'Show token'}
+                  aria-pressed={showPublishToken}
+                  aria-label={showPublishToken ? (isId ? 'Sembunyikan token' : 'Hide token') : (isId ? 'Tampilkan token' : 'Show token')}
                   className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded ${
-                    isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-slate-200'
+                    isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  {showPublishToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {showPublishToken ? <EyeOff className="w-3.5 h-3.5" aria-hidden="true" /> : <Eye className="w-3.5 h-3.5" aria-hidden="true" />}
                 </button>
               </div>
               {!publishToken.trim() ? (
@@ -800,7 +824,7 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
                     ? 'bg-amber-50 border-amber-300 text-amber-900'
                     : 'bg-amber-950/40 border-amber-700/60 text-amber-300'
                 }`}>
-                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" />
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" aria-hidden="true" />
                   <span>
                     {isId
                       ? 'Peringatan: Token Publikasi belum diisi. Silakan isi token di atas (atau di Pengaturan) sebelum menerbitkan Wiki agar tidak ditolak backend (401 Unauthorized).'
@@ -808,7 +832,7 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
                   </span>
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-400 mt-1">
+                <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                   {isId
                     ? 'Disimpan hanya di pengaturan lokal dan tidak pernah dimasukkan ke link publik (?w=...).'
                     : 'Stored locally only and never included in public links (?w=...).'}
@@ -893,10 +917,11 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
             {enablePassword && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                  <label htmlFor={pwdId} className={`block text-[11px] font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                     {isId ? 'Kata Sandi Pembuka:' : 'Access Password:'}
                   </label>
                   <input
+                    id={pwdId}
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -909,10 +934,11 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                  <label htmlFor={confirmPwdId} className={`block text-[11px] font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                     {isId ? 'Konfirmasi Kata Sandi:' : 'Confirm Password:'}
                   </label>
                   <input
+                    id={confirmPwdId}
                     type="password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
@@ -928,8 +954,8 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
             )}
 
             {passwordError && (
-              <p className="text-[11px] text-rose-400 flex items-center gap-1">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <p role="alert" className="text-[11px] text-rose-400 flex items-center gap-1">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{passwordError}</span>
               </p>
             )}
@@ -938,6 +964,7 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
           {/* Feedback & Status Message */}
           {statusMessage && (
             <div
+              role="status"
               className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
                 statusMessage.includes('berhasil') || statusMessage.includes('success')
                   ? isLight
@@ -948,7 +975,7 @@ export const PublishWikiModal: React.FC<PublishWikiModalProps> = ({
                   : 'bg-rose-950/40 text-rose-300 border-rose-800/60'
               }`}
             >
-              <AlertCircle className="w-4 h-4 shrink-0" />
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{statusMessage}</span>
             </div>
           )}

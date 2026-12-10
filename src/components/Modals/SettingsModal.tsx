@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useId, useState, useEffect } from 'react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import {
   Settings,
   RefreshCw,
@@ -125,6 +126,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState(initialTab);
   const [formSettings, setFormSettings] = useState<AppSettings>(JSON.parse(JSON.stringify(settings)));
   const t = getT(formSettings.language);
+  const headingId = useId();
+  const langSelectId = useId();
+  const dateFmtId = useId();
+  const timeFmtId = useId();
+  const themeSelectId = useId();
+  const editorModeId = useId();
+  const fontSizeId = useId();
+  const syncTargetId = useId();
+  const deviceNameId = useId();
+  const webdavUrlId = useId();
+  const webdavUserId = useId();
+  const webdavPwdId = useId();
+  const dropboxPathId = useId();
+  const dropboxAppKeyId = useId();
+  const dropboxCodeId = useId();
+  const dropboxTokenId = useId();
+  const cfUrlId = useId();
+  const cfTokenId = useId();
+  const customUrlId = useId();
+  const customTokenId = useId();
+  const pairingOutId = useId();
+  const pairingInCodeId = useId();
+  const pairingInPinId = useId();
+  const e2eeUnlockPwdId = useId();
+  const e2eeUpgradePwdId = useId();
+  const autoLockId = useId();
+  const e2eeNewPwdId = useId();
+  const e2eeConfirmPwdId = useId();
+  const gasEndpointId = useId();
+  const gasPubTokenId = useId();
+  const gasAuthorId = useId();
 
   const isLight = formSettings.theme === 'qalam-light';
   const language = formSettings.language;
@@ -164,6 +196,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [pairingMessage, setPairingMessage] = useState<{ text: string; isError?: boolean } | null>(null);
   const [showPublishToken, setShowPublishToken] = useState(false);
   const [isSyncBackupModalOpen, setIsSyncBackupModalOpen] = useState(false);
+  const modalRef = useFocusTrap<HTMLDivElement>(true, onClose, {
+    closeOnEscape: !isSyncBackupModalOpen,
+  });
 
   // E2EE inputs
   const [masterPasswordInput, setMasterPasswordInput] = useState('');
@@ -809,36 +844,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-0 sm:p-4 select-none">
-      <div className={`w-full h-full sm:h-[88vh] sm:max-w-3xl sm:rounded-2xl border-0 sm:border shadow-2xl overflow-hidden flex flex-col transition-colors ${
-        isLight ? 'bg-white border-slate-300 text-slate-800' : 'bg-[#202b3e] border-slate-700 text-slate-100'
-      }`}>
+      <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        className={`w-full h-full sm:h-[88vh] sm:max-w-3xl sm:rounded-2xl border-0 sm:border shadow-2xl overflow-hidden flex flex-col transition-colors ${
+          isLight ? 'bg-white border-slate-300 text-slate-800' : 'bg-[#202b3e] border-slate-700 text-slate-100'
+        }`}
+      >
         {/* Header */}
         <div className={`flex items-center justify-between px-4 sm:px-5 py-3 border-b shrink-0 ${
           isLight ? 'bg-slate-50 border-slate-200 text-slate-900' : 'bg-[#1a2333] border-slate-700/80 text-white'
         }`}>
           <div className="flex items-center gap-2">
-            <Settings className="w-5 h-5 text-blue-500" />
-            <h3 className="text-sm font-semibold">{t.settings_title}</h3>
+            <Settings className="w-5 h-5 text-blue-500" aria-hidden="true" />
+            <h3 id={headingId} className="text-sm font-semibold">{t.settings_title}</h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            aria-label={t.cancel}
+            aria-label={t.close}
             className={`p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg active:scale-95 transition ${
-              isLight ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70' : 'text-slate-400 hover:text-white hover:bg-slate-700'
+              isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70' : 'text-slate-300 hover:text-white hover:bg-slate-700'
             }`}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         {/* Body Layout: Responsive Navigation Tabs (Horizontal on mobile, Vertical on desktop) + Full-width Content */}
         <div className="flex flex-col md:flex-row flex-1 overflow-hidden min-h-0">
           {/* Navigation Tabs */}
-          <div className={`flex flex-row md:flex-col overflow-x-auto md:overflow-y-auto md:w-56 shrink-0 border-b md:border-b-0 md:border-r p-1.5 md:p-2.5 gap-1 custom-scrollbar ${
-            isLight ? 'bg-slate-50/80 border-slate-200' : 'bg-[#17202e] border-slate-800/90'
-          }`}>
+          <div
+            role="tablist"
+            aria-label={t.settings_title}
+            className={`flex flex-row md:flex-col overflow-x-auto md:overflow-y-auto md:w-56 shrink-0 border-b md:border-b-0 md:border-r p-1.5 md:p-2.5 gap-1 custom-scrollbar ${
+              isLight ? 'bg-slate-50/80 border-slate-200' : 'bg-[#17202e] border-slate-800/90'
+            }`}
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'general'}
               onClick={() => setActiveTab('general')}
               className={`flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-lg text-left transition whitespace-nowrap shrink-0 text-xs active:scale-95 cursor-pointer ${
                 activeTab === 'general'
@@ -848,11 +896,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   : 'text-slate-300 hover:bg-slate-800/80 hover:text-white font-medium'
               }`}
             >
-              <Settings className="w-4 h-4 shrink-0" />
+              <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{t.tab_general}</span>
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'sync'}
               onClick={() => setActiveTab('sync')}
               className={`flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-lg text-left transition whitespace-nowrap shrink-0 text-xs active:scale-95 cursor-pointer ${
                 activeTab === 'sync'
@@ -862,11 +912,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   : 'text-slate-300 hover:bg-slate-800/80 hover:text-white font-medium'
               }`}
             >
-              <RefreshCw className="w-4 h-4 shrink-0" />
+              <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{t.tab_sync}</span>
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'encryption'}
               onClick={() => setActiveTab('encryption')}
               className={`flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-lg text-left transition whitespace-nowrap shrink-0 text-xs active:scale-95 cursor-pointer ${
                 activeTab === 'encryption'
@@ -876,11 +928,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   : 'text-slate-300 hover:bg-slate-800/80 hover:text-white font-medium'
               }`}
             >
-              <Lock className="w-4 h-4 shrink-0" />
+              <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{t.tab_encryption}</span>
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'gas'}
               onClick={() => setActiveTab('gas')}
               className={`flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-lg text-left transition whitespace-nowrap shrink-0 text-xs active:scale-95 cursor-pointer ${
                 activeTab === 'gas'
@@ -890,11 +944,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   : 'text-slate-300 hover:bg-slate-800/80 hover:text-white font-medium'
               }`}
             >
-              <Globe className="w-4 h-4 shrink-0" />
+              <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{t.tab_gas}</span>
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'backup'}
               onClick={() => setActiveTab('backup')}
               className={`flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-lg text-left transition whitespace-nowrap shrink-0 text-xs active:scale-95 cursor-pointer ${
                 activeTab === 'backup'
@@ -904,11 +960,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   : 'text-slate-300 hover:bg-slate-800/80 hover:text-white font-medium'
               }`}
             >
-              <FolderSync className="w-4 h-4 shrink-0" />
+              <FolderSync className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{t.tab_backup}</span>
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'about'}
               onClick={() => setActiveTab('about')}
               className={`flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-lg text-left transition whitespace-nowrap shrink-0 text-xs active:scale-95 cursor-pointer ${
                 activeTab === 'about'
@@ -918,13 +976,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   : 'text-slate-300 hover:bg-slate-800/80 hover:text-white font-medium'
               }`}
             >
-              <Info className="w-4 h-4 shrink-0" />
+              <Info className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{t.tab_about}</span>
             </button>
           </div>
 
           {/* Right/Bottom Tab Content: Full Width on Mobile */}
-          <div className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-5 custom-scrollbar text-xs">
+          <div role="tabpanel" className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-5 custom-scrollbar text-xs">
             {/* GENERAL TAB */}
             {activeTab === 'general' && (
               <div className="space-y-4">
@@ -934,8 +992,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* Bahasa (Language) */}
                 <div>
-                  <label className="block font-medium text-slate-300 mb-1">{t.language}</label>
+                  <label htmlFor={langSelectId} className="block font-medium text-slate-300 mb-1">{t.language}</label>
                   <select
+                    id={langSelectId}
                     value={formSettings.language}
                     onChange={(e) =>
                       setFormSettings((prev) => ({ ...prev, language: e.target.value as AppLanguage }))
@@ -945,7 +1004,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <option value="id">{t.lang_id}</option>
                     <option value="en">{t.lang_en}</option>
                   </select>
-                  <span className="text-[10px] text-slate-500 mt-1 block">
+                  <span className="text-[10px] text-slate-400 mt-1 block">
                     {formSettings.language === 'id'
                       ? 'Pilih bahasa tampilan untuk aplikasi Qalam Note.'
                       : 'Choose Qalam Note application display language.'}
@@ -962,7 +1021,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       }}
                       className="text-[11px] px-3 py-1.5 min-h-[36px] bg-slate-800 hover:bg-slate-700 text-blue-400 hover:text-blue-300 rounded-lg border border-slate-700 transition flex items-center gap-1.5 active:scale-95"
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>
                         {formSettings.language === 'id'
                           ? 'Perbarui Catatan Bawaan ke Bahasa Ini'
@@ -977,13 +1036,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="text-[11px] px-3 py-1.5 min-h-[36px] bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 rounded-lg border border-blue-500/40 transition flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
                       title={t.restore_prenotes_desc}
                     >
-                      <BookOpen className={`w-3.5 h-3.5 ${isRestoringPrenotes ? 'animate-spin' : ''}`} />
+                      <BookOpen className={`w-3.5 h-3.5 ${isRestoringPrenotes ? 'animate-spin' : ''}`} aria-hidden="true" />
                       <span>{isRestoringPrenotes ? (formSettings.language === 'id' ? 'Memulihkan...' : 'Restoring...') : t.restore_prenotes_btn}</span>
                     </button>
                   </div>
                   {restorePrenoteMsg && (
-                    <div className="mt-2 text-xs p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-800 text-emerald-300 flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <div role="status" className="mt-2 text-xs p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-800 text-emerald-300 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
                       <span>{restorePrenoteMsg}</span>
                     </div>
                   )}
@@ -991,8 +1050,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* Format Tanggal (Date Format) */}
                 <div>
-                  <label className="block font-medium text-slate-300 mb-1">{t.date_format}</label>
+                  <label htmlFor={dateFmtId} className="block font-medium text-slate-300 mb-1">{t.date_format}</label>
                   <select
+                    id={dateFmtId}
                     value={formSettings.date_format}
                     onChange={(e) =>
                       setFormSettings((prev) => ({ ...prev, date_format: e.target.value as DateFormatOption }))
@@ -1008,8 +1068,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* Format Waktu (Time Format) */}
                 <div>
-                  <label className="block font-medium text-slate-300 mb-1">{t.time_format}</label>
+                  <label htmlFor={timeFmtId} className="block font-medium text-slate-300 mb-1">{t.time_format}</label>
                   <select
+                    id={timeFmtId}
                     value={formSettings.time_format}
                     onChange={(e) =>
                       setFormSettings((prev) => ({ ...prev, time_format: e.target.value as TimeFormatOption }))
@@ -1023,7 +1084,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* Pratinjau Tanggal & Waktu */}
                 <div className="p-3 rounded-lg bg-slate-900/80 border border-slate-800 text-[11px] text-slate-300 flex items-center justify-between w-full sm:max-w-md">
-                  <span className="text-slate-400">
+                  <span className="text-slate-300">
                     {t.date_time_preview}
                   </span>
                   <span className="font-mono text-blue-400 font-semibold">
@@ -1033,8 +1094,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* Tema (Theme) */}
                 <div>
-                  <label className="block font-medium text-slate-300 mb-1">{t.theme}</label>
+                  <label htmlFor={themeSelectId} className="block font-medium text-slate-300 mb-1">{t.theme}</label>
                   <select
+                    id={themeSelectId}
                     value={formSettings.theme}
                     onChange={(e: any) =>
                       setFormSettings((prev) => ({ ...prev, theme: e.target.value }))
@@ -1049,8 +1111,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* Mode Editor Bawaan (Hanya 2 Opsi: WYSIWYG dan Markdown) */}
                 <div>
-                  <label className="block font-medium text-slate-300 mb-1">{t.default_editor_mode}</label>
+                  <label htmlFor={editorModeId} className="block font-medium text-slate-300 mb-1">{t.default_editor_mode}</label>
                   <select
+                    id={editorModeId}
                     value={formSettings.editor_mode}
                     onChange={(e: any) =>
                       setFormSettings((prev) => ({ ...prev, editor_mode: e.target.value }))
@@ -1064,9 +1127,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* Ukuran Font */}
                 <div>
-                  <label className="block font-medium text-slate-300 mb-1">{t.editor_font_size}</label>
+                  <label htmlFor={fontSizeId} className="block font-medium text-slate-300 mb-1">{t.editor_font_size}</label>
                   <div className="flex items-center gap-3">
                     <input
+                      id={fontSizeId}
                       type="number"
                       min="11"
                       max="22"
@@ -1076,7 +1140,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       }
                       className="w-24 bg-slate-900 text-xs text-slate-200 px-3 py-2 rounded-lg border border-slate-700 outline-none focus:border-blue-500 font-mono"
                     />
-                    <span className="text-xs text-slate-400">px</span>
+                    <span className="text-xs text-slate-300">px</span>
                   </div>
                 </div>
               </div>
@@ -1091,8 +1155,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-300 mb-1">{t.sync_target}</label>
+                    <label htmlFor={syncTargetId} className="block font-medium text-slate-300 mb-1">{t.sync_target}</label>
                     <select
+                      id={syncTargetId}
                       value={formSettings.sync.target}
                       onChange={(e: any) =>
                         setFormSettings((prev) => ({
@@ -1111,8 +1176,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="block font-medium text-slate-300 mb-1">{t.device_name_label}</label>
+                    <label htmlFor={deviceNameId} className="block font-medium text-slate-300 mb-1">{t.device_name_label}</label>
                     <input
+                      id={deviceNameId}
                       type="text"
                       value={formSettings.device_name ?? getDefaultDeviceName()}
                       onChange={(e) =>
@@ -1124,7 +1190,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       placeholder={t.device_name_placeholder}
                       className="w-full bg-slate-900 text-xs text-slate-200 px-3 py-2 rounded border border-slate-700 outline-none focus:border-blue-500"
                     />
-                    <p className="text-[10px] text-slate-400 mt-1 leading-snug">{t.device_name_hint}</p>
+                    <p className="text-[10px] text-slate-300 mt-1 leading-snug">{t.device_name_hint}</p>
                   </div>
                 </div>
 
@@ -1179,10 +1245,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     <div>
-                      <label className={`block font-medium text-xs mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+                      <label htmlFor={webdavUrlId} className={`block font-medium text-xs mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                         {t.webdav_url_label}
                       </label>
                       <input
+                        id={webdavUrlId}
                         type="url"
                         value={formSettings.sync.webdav.url}
                         onChange={(e) =>
@@ -1203,10 +1270,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className={`block font-medium text-xs mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+                        <label htmlFor={webdavUserId} className={`block font-medium text-xs mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                           {t.webdav_username_label}
                         </label>
                         <input
+                          id={webdavUserId}
                           type="text"
                           value={formSettings.sync.webdav.username}
                           onChange={(e) =>
@@ -1224,10 +1292,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         />
                       </div>
                       <div>
-                        <label className={`block font-medium text-xs mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+                        <label htmlFor={webdavPwdId} className={`block font-medium text-xs mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                           {t.webdav_password_label}
                         </label>
                         <input
+                          id={webdavPwdId}
                           type="password"
                           value={formSettings.sync.webdav.password}
                           onChange={(e) =>
@@ -1248,19 +1317,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                     <div className="pt-1 flex items-center justify-between">
                       <button
+                        type="button"
                         onClick={handleTestWebdav}
                         disabled={testingWebdav}
                         className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 disabled:opacity-50 ${
                           isLight ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border border-slate-300' : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
                         }`}
                       >
-                        <RefreshCw className={`w-3.5 h-3.5 ${testingWebdav ? 'animate-spin' : ''}`} />
+                        <RefreshCw className={`w-3.5 h-3.5 ${testingWebdav ? 'animate-spin' : ''}`} aria-hidden="true" />
                         <span>{testingWebdav ? t.testing : t.check_sync_config}</span>
                       </button>
                     </div>
 
                     {webdavTestResult && (
                       <div
+                        role={webdavTestResult.success ? 'status' : 'alert'}
                         className={`p-3 rounded-lg text-xs border flex items-center gap-2 ${
                           webdavTestResult.success
                             ? isLight
@@ -1272,9 +1343,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }`}
                       >
                         {webdavTestResult.success ? (
-                          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+                          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" aria-hidden="true" />
                         ) : (
-                          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+                          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-hidden="true" />
                         )}
                         <span>{webdavTestResult.message}</span>
                       </div>
@@ -1946,9 +2017,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <div className="space-y-2.5 min-w-0">
                           <div className="flex items-center gap-1 flex-nowrap w-full min-w-0">
                             <input
+                              id={pairingOutId}
                               type="text"
                               readOnly
                               value={pairingCodeOutput}
+                              aria-label={t.pairing_export_label}
                               className={`flex-1 min-w-0 text-[11px] font-mono px-2 py-1.5 rounded-lg border outline-none select-all truncate ${
                                 isLight ? 'bg-slate-100 text-slate-800 border-slate-300' : 'bg-slate-900 text-slate-200 border-slate-700'
                               }`}
@@ -1969,12 +2042,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             >
                               {pairingCodeCopied ? (
                                 <>
-                                  <Check className="w-3.5 h-3.5 text-emerald-200 shrink-0" />
+                                  <Check className="w-3.5 h-3.5 text-emerald-200 shrink-0" aria-hidden="true" />
                                   <span className="whitespace-nowrap">{formSettings.language === 'id' ? 'Tersalin' : 'Copied'}</span>
                                 </>
                               ) : (
                                 <>
-                                  <Copy className="w-3.5 h-3.5 shrink-0" />
+                                  <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                   <span className="whitespace-nowrap">{formSettings.language === 'id' ? 'Salin' : 'Copy'}</span>
                                 </>
                               )}
@@ -1983,14 +2056,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               type="button"
                               onClick={handleGeneratePairing}
                               disabled={generatingPairing}
+                              aria-label={formSettings.language === 'id' ? 'Buat Ulang Kode & PIN' : 'Regenerate Code & PIN'}
                               title={formSettings.language === 'id' ? 'Buat Ulang Kode & PIN' : 'Regenerate Code & PIN'}
                               className={`p-1.5 rounded-lg text-xs font-medium border shrink-0 transition ${
                                 isLight
-                                  ? 'border-slate-300 hover:bg-slate-100 text-slate-500 hover:text-slate-800'
-                                  : 'border-slate-700 hover:bg-slate-800 text-slate-400 hover:text-slate-200'
+                                  ? 'border-slate-300 hover:bg-slate-100 text-slate-600 hover:text-slate-900'
+                                  : 'border-slate-700 hover:bg-slate-800 text-slate-300 hover:text-white'
                               }`}
                             >
-                              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${generatingPairing ? 'animate-spin' : ''}`} />
+                              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${generatingPairing ? 'animate-spin' : ''}`} aria-hidden="true" />
                             </button>
                             <button
                               type="button"
@@ -1998,14 +2072,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 setPairingCodeOutput('');
                                 setPairingPinOutput('');
                               }}
+                              aria-label={formSettings.language === 'id' ? 'Tutup / Reset Kode Pairing' : 'Close / Reset Pairing Code'}
                               title={formSettings.language === 'id' ? 'Tutup / Reset' : 'Close / Reset'}
                               className={`p-1.5 rounded-lg text-xs font-medium border shrink-0 transition ${
                                 isLight
-                                  ? 'border-slate-300 hover:bg-slate-100 text-slate-500 hover:text-slate-800'
-                                  : 'border-slate-700 hover:bg-slate-800 text-slate-400 hover:text-slate-200'
+                                  ? 'border-slate-300 hover:bg-slate-100 text-slate-600 hover:text-slate-900'
+                                  : 'border-slate-700 hover:bg-slate-800 text-slate-300 hover:text-white'
                               }`}
                             >
-                              <X className="w-3.5 h-3.5 shrink-0" />
+                              <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             </button>
                           </div>
 
@@ -2021,7 +2096,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   {pairingPinOutput}
                                 </span>
                               </div>
-                              <ShieldCheck className="w-4 h-4 shrink-0 text-amber-500" />
+                              <ShieldCheck className="w-4 h-4 shrink-0 text-amber-500" aria-hidden="true" />
                             </div>
                           )}
 
@@ -2037,9 +2112,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             type="text"
                             readOnly
                             disabled
+                            aria-label={t.pairing_export_label}
                             placeholder={formSettings.language === 'id' ? 'Klik tombol untuk membuat...' : 'Click button to generate...'}
                             className={`flex-1 min-w-0 text-[11px] font-mono px-2 py-1.5 rounded-lg border outline-none cursor-not-allowed truncate ${
-                              isLight ? 'bg-slate-100 text-slate-700 placeholder:text-slate-500 border-slate-300' : 'bg-slate-900 text-slate-400 border-slate-800'
+                              isLight ? 'bg-slate-100 text-slate-700 placeholder:text-slate-500 border-slate-300' : 'bg-slate-900 text-slate-300 border-slate-800'
                             }`}
                           />
                           <button
@@ -2053,9 +2129,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             }`}
                           >
                             {generatingPairing ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
                             ) : (
-                              <Share2 className="w-3.5 h-3.5 shrink-0" />
+                              <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             )}
                             <span className="whitespace-nowrap">{t.pairing_generate_btn}</span>
                           </button>
@@ -2069,10 +2145,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }`}>
                       <div>
                         <span className="font-semibold text-xs flex items-center gap-1.5 mb-1">
-                          <Smartphone className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                          <Smartphone className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" aria-hidden="true" />
                           <span>{t.pairing_import_title}</span>
                         </span>
-                        <p className={`text-[11px] leading-normal ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                        <p className={`text-[11px] leading-normal ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                           {formSettings.language === 'id'
                             ? 'Tempel kode pairing QLMSYNC2_ beserta PIN 6 digit dari perangkat pertama (berlaku 10 menit).'
                             : 'Paste the QLMSYNC2_ pairing code and 6-digit PIN from your first device (valid 10 min).'}
@@ -2081,9 +2157,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                       <div className="space-y-2 w-full min-w-0">
                         <input
+                          id={pairingInCodeId}
                           type="text"
                           value={pairingInputCode}
                           onChange={(e) => setPairingInputCode(e.target.value)}
+                          aria-label={t.pairing_import_title}
                           placeholder={t.pairing_import_placeholder}
                           className={`w-full text-[11px] font-mono px-2.5 py-1.5 rounded-lg border outline-none select-all truncate ${
                             isLight ? 'bg-white text-slate-800 border-slate-300 focus:border-purple-500' : 'bg-slate-900 text-slate-200 border-slate-700 focus:border-purple-500'
@@ -2091,11 +2169,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         />
                         <div className="flex items-center gap-1.5 flex-nowrap w-full min-w-0">
                           <input
+                            id={pairingInPinId}
                             type="text"
                             inputMode="numeric"
                             maxLength={6}
                             value={pairingInputPin}
                             onChange={(e) => setPairingInputPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            aria-label={formSettings.language === 'id' ? 'PIN 6 digit' : '6-digit PIN'}
                             placeholder={formSettings.language === 'id' ? 'PIN 6 digit' : '6-digit PIN'}
                             className={`flex-1 min-w-0 text-xs font-mono tracking-widest px-2.5 py-1.5 rounded-lg border outline-none ${
                               isLight ? 'bg-white text-slate-800 border-slate-300 focus:border-purple-500' : 'bg-slate-900 text-slate-200 border-slate-700 focus:border-purple-500'
@@ -2108,17 +2188,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             className={`shrink-0 py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-95 disabled:cursor-not-allowed ${
                               !pairingInputCode.trim() || pairingInputPin.trim().length !== 6 || applyingPairing
                                 ? isLight
-                                  ? 'bg-slate-200 text-slate-400 border border-slate-200'
-                                  : 'bg-slate-800 text-slate-500 border border-slate-700'
+                                  ? 'bg-slate-200 text-slate-500 border border-slate-200'
+                                  : 'bg-slate-800 text-slate-400 border border-slate-700'
                                 : isLight
                                 ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-2xs'
                                 : 'bg-purple-600 hover:bg-purple-500 text-white'
                             }`}
                           >
                             {applyingPairing ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
                             ) : (
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             )}
                             <span className="whitespace-nowrap">{formSettings.language === 'id' ? 'Terapkan' : 'Apply'}</span>
                           </button>
@@ -2130,6 +2210,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {/* Pairing message notification */}
                   {pairingMessage && (
                     <div
+                      role={pairingMessage.isError ? 'alert' : 'status'}
                       className={`p-3 rounded-lg text-xs border flex items-center gap-2 animate-in fade-in duration-200 ${
                         pairingMessage.isError
                           ? isLight
@@ -2141,9 +2222,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       }`}
                     >
                       {pairingMessage.isError ? (
-                        <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+                        <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-hidden="true" />
                       ) : (
-                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" aria-hidden="true" />
                       )}
                       <span>{pairingMessage.text}</span>
                     </div>
@@ -2229,9 +2310,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
                     ) : (
                       <div className="space-y-2">
-                        <label className="block text-slate-400 text-xs">{t.enter_master_password_to_unlock}</label>
+                        <label htmlFor={e2eeUnlockPwdId} className="block text-slate-300 text-xs">{t.enter_master_password_to_unlock}</label>
                         <div className="flex items-center gap-2">
                           <input
+                            id={e2eeUnlockPwdId}
                             type="password"
                             value={masterPasswordInput}
                             onChange={(e) => setMasterPasswordInput(e.target.value)}
@@ -2243,7 +2325,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             onClick={handleUnlockVault}
                             className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-medium text-xs flex items-center gap-1.5 transition shadow-sm"
                           >
-                            <Key className="w-3.5 h-3.5" />
+                            <Key className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{t.unlock}</span>
                           </button>
                         </div>
@@ -2261,7 +2343,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               <span className="block text-xs font-semibold text-slate-200">
                                 {language === 'id' ? 'Kekuatan Derivasi Kunci (KDF)' : 'Key Derivation Strength (KDF)'}
                               </span>
-                              <span className="text-[11px] text-slate-400 font-mono">
+                              <span className="text-[11px] text-slate-300 font-mono">
                                 {formSettings.e2ee.kdf?.alg || 'PBKDF2-SHA256'} · {currentIterations.toLocaleString()} {language === 'id' ? 'iterasi' : 'iterations'}
                               </span>
                             </div>
@@ -2282,7 +2364,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               onClick={() => setShowKdfUpgradePrompt(true)}
                               className="px-3.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/40 font-medium text-xs flex items-center gap-1.5 transition"
                             >
-                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>
                                 {language === 'id' ? 'Tingkatkan keamanan kunci' : 'Upgrade key security'}
                               </span>
@@ -2296,10 +2378,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               </p>
                               <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
                                 <input
+                                  id={e2eeUpgradePwdId}
                                   type="password"
                                   value={kdfUpgradePassword}
                                   disabled={isUpgradingKdf}
                                   onChange={(e) => setKdfUpgradePassword(e.target.value)}
+                                  aria-label={t.master_password}
                                   placeholder={t.master_password_placeholder}
                                   className="flex-1 min-w-[160px] bg-slate-900 text-xs text-slate-200 px-3 py-1.5 rounded-lg border border-slate-700 outline-none focus:border-blue-500 disabled:opacity-50"
                                 />
@@ -2309,7 +2393,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   onClick={handleUpgradeKdfSecurity}
                                   className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition disabled:opacity-50"
                                 >
-                                  {isUpgradingKdf && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                  {isUpgradingKdf && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
                                   <span>
                                     {isUpgradingKdf
                                       ? (language === 'id' ? 'Memproses...' : 'Upgrading...')
@@ -2323,7 +2407,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                       setShowKdfUpgradePrompt(false);
                                       setKdfUpgradePassword('');
                                     }}
-                                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition"
+                                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs transition"
                                   >
                                     {t.cancel}
                                   </button>
@@ -2331,7 +2415,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               </div>
 
                               {isUpgradingKdf && kdfUpgradeProgress && (
-                                <div className="space-y-1 pt-1">
+                                <div role="status" className="space-y-1 pt-1">
                                   <div className="flex items-center justify-between text-[11px] text-blue-300">
                                     <span>
                                       {kdfUpgradeProgress.stage === 'verifying'
@@ -2369,16 +2453,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {/* Inactivity Auto-Lock Timer (Always visible and configurable) */}
                     <div className="pt-3 border-t border-slate-800 space-y-2">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-200">
+                        <label htmlFor={autoLockId} className="block text-xs font-semibold text-slate-200">
                           {language === 'id' ? 'Kunci Otomatis saat Tidak Aktif (Inactivity Auto-Lock)' : 'Inactivity Auto-Lock Timer'}
                         </label>
-                        <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                        <p className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
                           {language === 'id'
                             ? 'Otomatis mengunci brankas jika tidak ada interaksi mouse/keyboard atau tab browser tidak aktif untuk mengamankan data Anda.'
                             : 'Automatically lock encrypted vault after user inactivity or tab switching to secure your sensitive data.'}
                         </p>
                       </div>
                       <select
+                        id={autoLockId}
                         value={formSettings.e2ee.auto_lock_minutes ?? 15}
                         onChange={(e) => {
                           const val = parseInt(e.target.value, 10);
@@ -2408,8 +2493,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="space-y-3 rounded-lg bg-slate-900/60 border border-slate-800 p-4">
                     <h5 className="font-semibold text-white">{t.set_master_password_title}</h5>
                     <div>
-                      <label className="block text-slate-400 mb-1">{t.master_password_min_chars}</label>
+                      <label htmlFor={e2eeNewPwdId} className="block text-slate-300 mb-1">{t.master_password_min_chars}</label>
                       <input
+                        id={e2eeNewPwdId}
                         type="password"
                         value={masterPasswordInput}
                         onChange={(e) => setMasterPasswordInput(e.target.value)}
@@ -2418,8 +2504,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-slate-400 mb-1">{t.confirm_master_password_label}</label>
+                      <label htmlFor={e2eeConfirmPwdId} className="block text-slate-300 mb-1">{t.confirm_master_password_label}</label>
                       <input
+                        id={e2eeConfirmPwdId}
                         type="password"
                         value={confirmPasswordInput}
                         onChange={(e) => setConfirmPasswordInput(e.target.value)}
@@ -2428,10 +2515,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       />
                     </div>
                     <button
+                      type="button"
                       onClick={handleEnableE2EE}
                       className="px-4 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium flex items-center gap-1.5 transition"
                     >
-                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>{t.enable_e2ee_button}</span>
                     </button>
                   </div>
@@ -2439,6 +2527,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {e2eeMessage && (
                   <div
+                    role={e2eeMessage.isError ? 'alert' : 'status'}
                     className={`p-2.5 rounded text-xs border ${
                       e2eeMessage.isError
                         ? 'bg-red-950/40 border-red-800 text-red-300'
@@ -2609,7 +2698,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }`}>
                     <div>
                       <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
-                        <label className={`font-medium text-xs flex items-center gap-1.5 ${
+                        <label htmlFor={gasEndpointId} className={`font-medium text-xs flex items-center gap-1.5 ${
                           isLight ? 'text-slate-800' : 'text-slate-200'
                         }`}>
                           <span>
@@ -2629,6 +2718,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </span>
                       </div>
                       <input
+                        id={gasEndpointId}
                         type={currentProvider === 'github_gist' ? 'password' : 'url'}
                         value={formSettings.gas.web_app_url}
                         onChange={(e) =>
@@ -2644,7 +2734,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             : 'bg-slate-950 text-slate-100 border-slate-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500'
                         }`}
                       />
-                      <span className={`text-[10px] mt-1 block ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                      <span className={`text-[10px] mt-1 block ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                         {currentProvider === 'github_gist'
                           ? (language === 'id'
                               ? 'Token membutuhkan izin lingkup "gist" untuk membuat Secret Gist otomatis.'
@@ -2656,10 +2746,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {currentProvider !== 'github_gist' && (
                       <div>
                         <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
-                          <label className={`font-medium text-xs flex items-center gap-1.5 ${
+                          <label htmlFor={gasPubTokenId} className={`font-medium text-xs flex items-center gap-1.5 ${
                             isLight ? 'text-slate-800' : 'text-slate-200'
                           }`}>
-                            <Key className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            <Key className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
                             <span>{t.publish_token_label}</span>
                           </label>
                           <span className={`text-[10px] font-mono font-semibold ${
@@ -2672,6 +2762,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </div>
                         <div className="relative">
                           <input
+                            id={gasPubTokenId}
                             type={showPublishToken ? 'text' : 'password'}
                             value={formSettings.gas.publish_token || ''}
                             onChange={(e) => {
@@ -2697,15 +2788,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setShowPublishToken((v) => !v)}
-                            aria-label={showPublishToken ? 'Hide token' : 'Show token'}
+                            aria-pressed={showPublishToken}
+                            aria-label={showPublishToken ? (language === 'id' ? 'Sembunyikan token' : 'Hide token') : (language === 'id' ? 'Tampilkan token' : 'Show token')}
                             className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded ${
-                              isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-slate-200'
+                              isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-300 hover:text-white'
                             }`}
                           >
-                            {showPublishToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            {showPublishToken ? <EyeOff className="w-3.5 h-3.5" aria-hidden="true" /> : <Eye className="w-3.5 h-3.5" aria-hidden="true" />}
                           </button>
                         </div>
-                        <span className={`text-[10px] mt-1 block leading-relaxed ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                        <span className={`text-[10px] mt-1 block leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                           {t.publish_token_hint}
                         </span>
                         {formSettings.gas.web_app_url.trim() !== '' && !(formSettings.gas.publish_token || '').trim() && (
@@ -2714,7 +2806,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               ? 'bg-amber-50 border-amber-300 text-amber-900'
                               : 'bg-amber-950/40 border-amber-700/60 text-amber-300'
                           }`}>
-                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-500" aria-hidden="true" />
                             <span>
                               {language === 'id'
                                 ? 'URL endpoint sudah diisi tetapi Token Publikasi masih kosong. Penerbitan dan pencabutan akan ditolak (401 Unauthorized) sampai token diatur.'
@@ -2726,10 +2818,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     )}
 
                     <div>
-                      <label className={`block font-medium mb-1 text-xs ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
+                      <label htmlFor={gasAuthorId} className={`block font-medium mb-1 text-xs ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
                         {t.gas_author_label}
                       </label>
                       <input
+                        id={gasAuthorId}
                         type="text"
                         value={formSettings.gas.author_name}
                         onChange={(e) =>
@@ -2745,7 +2838,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             : 'bg-slate-950 text-slate-100 border-slate-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500'
                         }`}
                       />
-                      <span className={`text-[10px] mt-1 block ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                      <span className={`text-[10px] mt-1 block ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                         {language === 'id'
                           ? 'Nama ini menjadi nilai bawaan saat mempublikasikan catatan dan wiki baru. Setiap catatan dan wiki tetap dapat memiliki nama penulis berbeda.'
                           : 'This name acts as the default author for new notes and wikis. Individual notes and wikis can maintain distinct authors.'}
@@ -3217,14 +3310,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }`}>
                   <button
                     type="button"
+                    aria-expanded={showFullChangelog}
                     onClick={() => setShowFullChangelog((prev) => !prev)}
                     className={`w-full p-3.5 flex items-center justify-between text-left text-xs font-medium transition ${
                       isLight ? 'hover:bg-slate-100/60 text-slate-800' : 'hover:bg-slate-800/40 text-slate-200'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <div className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
-                        <Sparkles className="w-3.5 h-3.5" />
+                      <div className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0" aria-hidden="true">
+                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline gap-2 flex-wrap">
@@ -3247,9 +3341,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           : (formSettings.language === 'id' ? 'Buka' : 'View')}
                       </span>
                       {showFullChangelog ? (
-                        <ChevronUp className="w-4 h-4 shrink-0 transition-transform" />
+                        <ChevronUp className="w-4 h-4 shrink-0 transition-transform" aria-hidden="true" />
                       ) : (
-                        <ChevronDown className="w-4 h-4 shrink-0 transition-transform" />
+                        <ChevronDown className="w-4 h-4 shrink-0 transition-transform" aria-hidden="true" />
                       )}
                     </div>
                   </button>
@@ -3295,7 +3389,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   isLight ? 'text-slate-600' : 'text-slate-300'
                                 }`}
                               >
-                                <span className="text-emerald-500 shrink-0 font-bold mt-0.5">•</span>
+                                <span className="text-emerald-500 shrink-0 font-bold mt-0.5" aria-hidden="true">•</span>
                                 <span className="flex-1">{hl}</span>
                               </li>
                             ))}
@@ -3308,7 +3402,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* Quiet Footer Note */}
                 <div className="text-center pt-1 pb-0.5">
-                  <p className="text-[11px] text-slate-500">
+                  <p className={`text-[11px] ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                     Qalam Note · {formSettings.language === 'id' ? 'Kedaulatan data & kebebasan menulis' : 'Data sovereignty & writing freedom'}
                   </p>
                 </div>
@@ -3322,16 +3416,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#1a2333] border-slate-700/80'
         }`}>
           <button
+            type="button"
             onClick={onClose}
             className={`px-4 py-2 min-h-[44px] rounded-lg text-xs font-medium transition active:scale-95 ${
               isLight
                 ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300'
-                : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
             }`}
           >
             {t.cancel}
           </button>
           <button
+            type="button"
             onClick={handleSave}
             className="px-5 py-2 min-h-[44px] rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-md transition active:scale-95"
           >

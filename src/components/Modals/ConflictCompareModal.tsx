@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { diffLines } from 'diff';
 import { X, AlertTriangle, Check, Trash2, Lock, FileText } from 'lucide-react';
 import type { AppLanguage, DateFormatOption, Note, TimeFormatOption } from '../../types';
 import { formatDateTime, getT } from '../../utils/i18n';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 
 interface ConflictCompareModalProps {
   isOpen: boolean;
@@ -34,17 +35,10 @@ export const ConflictCompareModal: React.FC<ConflictCompareModalProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const t = getT(language);
   const isLight = theme === 'qalam-light' || theme === 'light';
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isOpen || isProcessing) return;
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isProcessing, onClose]);
+  const headingId = useId();
+  const modalRef = useFocusTrap<HTMLDivElement>(Boolean(isOpen && conflictNote), onClose, {
+    closeOnEscape: !isProcessing,
+  });
 
   const diffChunks = useMemo(() => {
     if (!conflictNote) return [];
@@ -87,7 +81,7 @@ export const ConflictCompareModal: React.FC<ConflictCompareModalProps> = ({
     if (isLockedEncrypted) {
       return (
         <div className="flex flex-col items-center justify-center py-12 px-4 text-center gap-2 text-amber-400">
-          <Lock className="w-6 h-6" />
+          <Lock className="w-6 h-6" aria-hidden="true" />
           <p className="text-xs leading-relaxed max-w-xs">{t.conflict_vault_locked}</p>
         </div>
       );
@@ -96,7 +90,7 @@ export const ConflictCompareModal: React.FC<ConflictCompareModalProps> = ({
     if (side === 'left' && !originalNote) {
       return (
         <div className="flex flex-col items-center justify-center py-12 px-4 text-center gap-2 text-slate-400">
-          <FileText className="w-6 h-6 opacity-60" />
+          <FileText className="w-6 h-6 opacity-60" aria-hidden="true" />
           <p className="text-xs leading-relaxed max-w-xs">{t.conflict_original_missing}</p>
         </div>
       );
@@ -165,8 +159,10 @@ export const ConflictCompareModal: React.FC<ConflictCompareModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-3 sm:p-5">
       <div
+        ref={modalRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={headingId}
         className={`w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${
           isLight
             ? 'bg-white border-slate-200 text-slate-800'
@@ -180,12 +176,12 @@ export const ConflictCompareModal: React.FC<ConflictCompareModalProps> = ({
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-4 h-4 text-amber-400" />
+            <div className="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0" aria-hidden="true">
+              <AlertTriangle className="w-4 h-4 text-amber-400" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold truncate">{t.conflict_compare_title}</h3>
-              <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              <h3 id={headingId} className="text-sm font-semibold truncate">{t.conflict_compare_title}</h3>
+              <p className={`text-[11px] truncate ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                 {conflictNote.title}
               </p>
             </div>
@@ -196,11 +192,11 @@ export const ConflictCompareModal: React.FC<ConflictCompareModalProps> = ({
             onClick={onClose}
             disabled={isProcessing}
             className={`p-1.5 rounded-lg transition disabled:opacity-50 ${
-              isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-slate-400 hover:text-white hover:bg-slate-700/60'
+              isLight ? 'text-slate-600 hover:bg-slate-200' : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
             }`}
             aria-label={t.close}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -292,7 +288,7 @@ export const ConflictCompareModal: React.FC<ConflictCompareModalProps> = ({
             disabled={isProcessing}
             className="px-3.5 py-2 rounded-lg bg-rose-600/15 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/30 text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{t.conflict_delete_copy}</span>
           </button>
 
@@ -304,7 +300,7 @@ export const ConflictCompareModal: React.FC<ConflictCompareModalProps> = ({
               className={`px-3.5 py-2 rounded-lg text-xs font-medium transition disabled:opacity-50 ${
                 isLight
                   ? 'bg-slate-200 hover:bg-slate-300 text-slate-700'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
               }`}
             >
               {t.cancel}
@@ -315,7 +311,7 @@ export const ConflictCompareModal: React.FC<ConflictCompareModalProps> = ({
               disabled={isProcessing || isLockedEncrypted || !originalNote}
               className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md transition disabled:opacity-50"
             >
-              <Check className="w-3.5 h-3.5" />
+              <Check className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{t.conflict_use_this_version}</span>
             </button>
           </div>

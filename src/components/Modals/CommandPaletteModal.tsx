@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useId, useRef, useMemo } from 'react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 import {
   Search,
   FileText,
@@ -101,12 +103,14 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const isId = language === 'id';
+  const t = getT(language);
+  const headingId = useId();
+  const modalRef = useFocusTrap<HTMLDivElement>(isOpen, onClose, { initialFocusRef: inputRef });
 
   useEffect(() => {
     if (isOpen) {
       setQuery('');
       setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
     }
   }, [isOpen]);
 
@@ -327,19 +331,27 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-start justify-center pt-10 sm:pt-20 px-3 sm:px-4 bg-black/70 backdrop-blur-xs select-none animate-in fade-in duration-150"
-    >
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-10 sm:pt-20 px-3 sm:px-4 bg-black/70 backdrop-blur-xs select-none animate-in fade-in duration-150">
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-hidden="true"
+        onClick={onClose}
+        className="fixed inset-0 cursor-default"
+      />
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl rounded-2xl bg-[#1e2739] border border-slate-700 shadow-2xl overflow-hidden flex flex-col text-slate-100 max-h-[80vh] animate-in zoom-in-95 duration-150"
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        className="relative z-10 w-full max-w-2xl rounded-2xl bg-[#1e2739] border border-slate-700 shadow-2xl overflow-hidden flex flex-col text-slate-100 max-h-[80vh] animate-in zoom-in-95 duration-150"
       >
+        <h2 id={headingId} className="sr-only">
+          {isId ? 'Palet Perintah' : 'Command Palette'}
+        </h2>
         {/* Search Input Bar */}
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-700/80 bg-[#161d2b]">
-          <Search className="w-5 h-5 text-blue-400 shrink-0" />
+          <Search className="w-5 h-5 text-blue-400 shrink-0" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
@@ -349,32 +361,41 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               setSelectedIndex(0);
             }}
             onKeyDown={handleKeyDown}
+            aria-label={
+              isId ? 'Ketik perintah atau cari catatan' : 'Type a command or search notes'
+            }
             placeholder={
               isId
                 ? 'Ketik perintah atau cari catatan... (misal: "harian", "pdf", "brankas")'
                 : 'Type a command or search notes... (e.g. "daily", "pdf", "vault")'
             }
-            className="flex-1 bg-transparent text-sm sm:text-base text-white placeholder:text-slate-500 outline-none"
+            className="flex-1 bg-transparent text-sm sm:text-base text-white placeholder:text-slate-400 outline-none"
           />
           {query && (
             <button
+              type="button"
               onClick={() => setQuery('')}
-              className="p-1 rounded text-slate-400 hover:text-white"
+              aria-label={t.clear_search}
+              className="p-1 rounded text-slate-300 hover:text-white"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
-          <span className="hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700">
+          <span className="hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700" aria-hidden="true">
             ESC
           </span>
         </div>
 
         {/* Results List */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-4 custom-scrollbar">
+        <div
+          role="listbox"
+          aria-label={isId ? 'Hasil perintah dan catatan' : 'Command and note results'}
+          className="flex-1 overflow-y-auto p-2 space-y-4 custom-scrollbar"
+        >
           {/* Notes Section (if search matches notes) */}
           {filteredNotes.length > 0 && (
             <div>
-              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-300">
                 {isId ? 'Catatan Terkait' : 'Matching Notes'} ({filteredNotes.length})
               </div>
               <div className="space-y-0.5 mt-1">
@@ -386,6 +407,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                   return (
                     <button
                       key={note.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
                       onClick={() => {
                         onSelectNote(note.id);
                         onClose();
@@ -397,21 +421,21 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         {note.is_todo ? (
-                          <CheckSquare className={`w-4 h-4 shrink-0 ${isSelected ? 'text-white' : 'text-amber-400'}`} />
+                          <CheckSquare className={`w-4 h-4 shrink-0 ${isSelected ? 'text-white' : 'text-amber-400'}`} aria-hidden="true" />
                         ) : (
-                          <FileText className={`w-4 h-4 shrink-0 ${isSelected ? 'text-white' : 'text-blue-400'}`} />
+                          <FileText className={`w-4 h-4 shrink-0 ${isSelected ? 'text-white' : 'text-blue-400'}`} aria-hidden="true" />
                         )}
                         <div className="min-w-0">
                           <div className="text-xs font-medium truncate">
                             {note.title || (isId ? 'Catatan Tanpa Judul' : 'Untitled Note')}
                           </div>
-                          <div className={`text-[10px] truncate ${isSelected ? 'text-blue-100' : 'text-slate-400'}`}>
-                            {folder ? `📁 ${folder.title}` : ''}
+                          <div className={`text-[10px] truncate ${isSelected ? 'text-blue-100' : 'text-slate-300'}`}>
+                            {folder ? folder.title : ''}
                             {note.tags && note.tags.length > 0 ? ` • #${note.tags[0]}` : ''}
                           </div>
                         </div>
                       </div>
-                      <ArrowRight className={`w-3.5 h-3.5 shrink-0 opacity-0 transition-opacity ${isSelected ? 'opacity-100' : ''}`} />
+                      <ArrowRight className={`w-3.5 h-3.5 shrink-0 opacity-0 transition-opacity ${isSelected ? 'opacity-100' : ''}`} aria-hidden="true" />
                     </button>
                   );
                 })}
@@ -422,7 +446,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           {/* Quick Actions Section */}
           {filteredActions.length > 0 && (
             <div>
-              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-300">
                 {isId ? 'Aksi & Perintah Cepat' : 'Actions & Commands'} ({filteredActions.length})
               </div>
               <div className="space-y-0.5 mt-1">
@@ -433,6 +457,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                   return (
                     <button
                       key={action.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
                       onClick={action.action}
                       onMouseEnter={() => setSelectedIndex(idx)}
                       className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left transition ${
@@ -440,7 +467,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <Icon className={`w-4 h-4 shrink-0 ${isSelected ? 'text-white' : 'text-slate-400'}`} />
+                        <Icon className={`w-4 h-4 shrink-0 ${isSelected ? 'text-white' : 'text-slate-300'}`} aria-hidden="true" />
                         <span className="text-xs font-medium truncate">{action.title}</span>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -449,13 +476,13 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                             className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
                               isSelected
                                 ? 'bg-blue-700/60 text-blue-100 border-blue-400/40'
-                                : 'bg-slate-800 text-slate-400 border-slate-700'
+                                : 'bg-slate-800 text-slate-300 border-slate-700'
                             }`}
                           >
                             {action.shortcut}
                           </span>
                         )}
-                        <ArrowRight className={`w-3.5 h-3.5 opacity-0 transition-opacity ${isSelected ? 'opacity-100' : ''}`} />
+                        <ArrowRight className={`w-3.5 h-3.5 opacity-0 transition-opacity ${isSelected ? 'opacity-100' : ''}`} aria-hidden="true" />
                       </div>
                     </button>
                   );
@@ -465,18 +492,18 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           )}
 
           {allSelectableItems.length === 0 && (
-            <div className="p-8 text-center text-slate-400 text-xs">
+            <div className="p-8 text-center text-slate-300 text-xs">
               {isId ? 'Tidak ada perintah atau catatan yang cocok.' : 'No commands or notes found.'}
             </div>
           )}
         </div>
 
         {/* Footer shortcuts */}
-        <div className="px-4 py-2 border-t border-slate-700/60 bg-[#161d2b] flex items-center justify-between text-[11px] text-slate-400 shrink-0">
+        <div className="px-4 py-2 border-t border-slate-700/60 bg-[#161d2b] flex items-center justify-between text-[11px] text-slate-300 shrink-0">
           <div className="flex items-center gap-3">
-            <span>↑↓ <span className="text-slate-500">{isId ? 'Navigasi' : 'Navigate'}</span></span>
-            <span>↵ <span className="text-slate-500">{isId ? 'Jalankan' : 'Select'}</span></span>
-            <span>ESC <span className="text-slate-500">{isId ? 'Tutup' : 'Close'}</span></span>
+            <span>↑↓ <span className="text-slate-300">{isId ? 'Navigasi' : 'Navigate'}</span></span>
+            <span>↵ <span className="text-slate-300">{isId ? 'Jalankan' : 'Select'}</span></span>
+            <span>ESC <span className="text-slate-300">{isId ? 'Tutup' : 'Close'}</span></span>
           </div>
           <span className="text-[10px] text-blue-400 font-medium">Qalam Command Palette</span>
         </div>

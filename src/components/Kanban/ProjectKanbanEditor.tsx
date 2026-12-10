@@ -43,6 +43,7 @@ import {
   kanbanDataToMarkdown,
   markdownToKanbanData,
 } from '../../utils/kanbanSerializer';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 
 interface ProjectKanbanEditorProps {
   note: Note;
@@ -169,6 +170,18 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
 
   // Link copied toast
   const [copiedLink, setCopiedLink] = useState(false);
+
+  const inlineAddInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (addingInCol) {
+      requestAnimationFrame(() => inlineAddInputRef.current?.focus());
+    }
+  }, [addingInCol]);
+
+  const cardModalRef = useFocusTrap<HTMLDivElement>(
+    Boolean(editingCard),
+    () => setEditingCard(null)
+  );
 
   // Calculate statistics
   const stats = useMemo(() => calculateKanbanStats(boardData), [boardData]);
@@ -491,25 +504,27 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
           {/* Quick Filter & Search */}
           <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
             <div className="relative flex items-center">
-              <Search className="w-3 h-3 absolute left-2 text-slate-400 pointer-events-none" />
+              <Search className="w-3 h-3 absolute left-2 text-slate-400 pointer-events-none" aria-hidden="true" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label={isId ? 'Cari kartu kanban' : 'Search Kanban cards'}
                 placeholder={isId ? 'Cari...' : 'Filter...'}
                 className={`text-xs pl-6 pr-5 py-1 rounded-lg border outline-none transition w-24 sm:w-32 ${
                   isLight
-                    ? 'bg-white border-slate-300 text-slate-900 focus:border-blue-500 placeholder-slate-400'
-                    : 'bg-slate-900 border-slate-700 text-slate-100 focus:border-blue-500 placeholder-slate-500'
+                    ? 'bg-white border-slate-300 text-slate-900 focus:border-blue-500 placeholder-slate-500'
+                    : 'bg-slate-900 border-slate-700 text-slate-100 focus:border-blue-500 placeholder-slate-400'
                 }`}
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-1.5 p-0.5 text-slate-400 hover:text-white"
+                  aria-label={isId ? 'Hapus pencarian kartu' : 'Clear card search'}
+                  className="absolute right-1.5 p-0.5 text-slate-400 hover:text-white qalam-compact-touch"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -517,6 +532,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
             <select
               value={filterPriority}
               onChange={(e) => setFilterPriority(e.target.value)}
+              aria-label={isId ? 'Filter tingkat prioritas' : 'Filter priority level'}
               className={`text-xs py-1 px-1.5 rounded-lg border outline-none transition cursor-pointer shrink-0 max-w-[125px] ${
                 isLight
                   ? 'bg-white border-slate-300 text-slate-800'
@@ -609,11 +625,12 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                         setNewCardTitle('');
                       }}
                       title={isId ? `Tambah kartu di ${colMeta.titleId}` : `Add card to ${colMeta.titleEn}`}
+                      aria-label={isId ? `Tambah kartu di ${colMeta.titleId}` : `Add card to ${colMeta.titleEn}`}
                       className={`p-1 rounded-lg transition ${
                         isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70' : 'text-slate-400 hover:text-white hover:bg-slate-700/50'
                       }`}
                     >
-                      <Plus className="w-4 h-4" />
+                      <Plus className="w-4 h-4" aria-hidden="true" />
                     </button>
                   )}
                 </div>
@@ -624,8 +641,8 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                     isLight ? 'border-blue-300 bg-blue-50/70' : 'border-blue-500/40 bg-blue-950/20'
                   }`}>
                     <input
+                      ref={inlineAddInputRef}
                       type="text"
-                      autoFocus
                       value={newCardTitle}
                       onChange={(e) => setNewCardTitle(e.target.value)}
                       onKeyDown={(e) => {
@@ -636,11 +653,12 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                           setAddingInCol(null);
                         }
                       }}
+                      aria-label={isId ? `Judul kartu baru untuk ${colMeta.titleId}` : `New card title for ${colMeta.titleEn}`}
                       placeholder={isId ? 'Ketik judul tugas, tekan Enter...' : 'Enter task title, press Enter...'}
                       className={`w-full text-xs p-2 rounded-lg border outline-none ${
                         isLight
-                          ? 'bg-white border-blue-400 text-slate-900 placeholder:text-slate-400'
-                          : 'bg-slate-900 border-blue-500 text-white placeholder:text-slate-500'
+                          ? 'bg-white border-blue-400 text-slate-900 placeholder:text-slate-500'
+                          : 'bg-slate-900 border-blue-500 text-white placeholder:text-slate-400'
                       }`}
                     />
                     <div className="flex items-center justify-end gap-1.5 mt-2">
@@ -701,9 +719,19 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                       return (
                         <div
                           key={card.id}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={card.title}
                           draggable={!isReadOnly}
                           onDragStart={(e) => !isReadOnly && handleDragStart(e, card.id, colMeta.id)}
                           onClick={() => setEditingCard({ card, columnId: colMeta.id })}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setEditingCard({ card, columnId: colMeta.id });
+                            }
+                          }}
                           className={`group relative p-3 rounded-xl border text-left transition-all duration-150 cursor-pointer shadow-xs select-none ${
                             isBeingDragged
                               ? 'opacity-30 border-dashed border-slate-500 scale-95'
@@ -720,7 +748,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                                   ? 'bg-rose-100 text-rose-800 border-rose-300'
                                   : 'bg-rose-950/70 text-rose-300 border-rose-800/60'
                               }`}>
-                                <Flame className="w-3 h-3 text-rose-500 shrink-0" />
+                                <Flame className="w-3 h-3 text-rose-500 shrink-0" aria-hidden="true" />
                                 <span>{isId ? 'Mendesak' : 'Urgent'}</span>
                               </span>
                             )}
@@ -746,7 +774,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                               <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
                                 isLight
                                   ? 'bg-slate-100 text-slate-700 border-slate-300'
-                                  : 'bg-slate-800/50 text-slate-400 border-transparent'
+                                  : 'bg-slate-800/50 text-slate-300 border-transparent'
                               }`}>
                                 {isId ? 'Prioritas Rendah' : 'Low Priority'}
                               </span>
@@ -754,7 +782,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
 
                             {/* Dropdown Quick Move button */}
                             {!isReadOnly && (
-                              <div className="opacity-0 group-hover:opacity-100 transition flex items-center gap-1">
+                              <div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition flex items-center gap-1">
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -762,11 +790,12 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                                     handleDeleteCard(card.id);
                                   }}
                                   title={isId ? 'Hapus kartu' : 'Delete card'}
-                                  className={`p-1 rounded transition ${
-                                    isLight ? 'text-slate-400 hover:text-red-600 hover:bg-slate-100' : 'text-slate-500 hover:text-red-400 hover:bg-slate-700/60'
+                                  aria-label={`${isId ? 'Hapus kartu' : 'Delete card'}: ${card.title}`}
+                                  className={`p-1 rounded transition qalam-compact-touch ${
+                                    isLight ? 'text-slate-500 hover:text-red-600 hover:bg-slate-100' : 'text-slate-400 hover:text-red-400 hover:bg-slate-700/60'
                                   }`}
                                 >
-                                  <Trash2 className="w-3 h-3" />
+                                  <Trash2 className="w-3 h-3" aria-hidden="true" />
                                 </button>
                               </div>
                             )}
@@ -873,23 +902,30 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
 
       {/* Card Details / Editing Modal */}
       {editingCard && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
-          onClick={() => setEditingCard(null)}
-        >
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={() => setEditingCard(null)}
+            className="fixed inset-0 w-full h-full bg-black/60 backdrop-blur-xs cursor-default"
+          />
           <div
-            className={`w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-in zoom-in-95 duration-150 ${
+            ref={cardModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="kanban-card-modal-title"
+            className={`relative z-10 w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-in zoom-in-95 duration-150 ${
               isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#1b2434] border-slate-700 text-slate-100'
             }`}
-            onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
             <div className={`p-4 border-b flex items-center justify-between shrink-0 ${
               isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#172030] border-slate-700'
             }`}>
               <div className="flex items-center gap-2">
-                <Kanban className="w-4 h-4 text-blue-400" />
-                <h3 className="font-bold text-sm">
+                <Kanban className="w-4 h-4 text-blue-400" aria-hidden="true" />
+                <h3 id="kanban-card-modal-title" className="font-bold text-sm">
                   {isReadOnly
                     ? isId
                       ? 'Detail Kartu Tugas (Hanya Lihat)'
@@ -902,9 +938,10 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingCard(null)}
+                aria-label={isId ? 'Tutup rincian kartu' : 'Close card details'}
                 className="p-1 rounded-lg text-slate-400 hover:text-white"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -912,8 +949,8 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
             <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 custom-scrollbar">
               {/* Title input / read-only display */}
               <div>
-                <label className={`block text-[11px] font-semibold mb-1 ${
-                  isLight ? 'text-slate-700' : 'text-slate-400'
+                <label htmlFor="kanban-card-title-input" className={`block text-[11px] font-semibold mb-1 ${
+                  isLight ? 'text-slate-700' : 'text-slate-300'
                 }`}>
                   {isId ? 'Judul Tugas' : 'Task Title'}
                 </label>
@@ -925,6 +962,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                   </div>
                 ) : (
                   <input
+                    id="kanban-card-title-input"
                     type="text"
                     value={editingCard.card.title}
                     onChange={(e) => {
@@ -943,8 +981,8 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
               {/* Column Status & Priority */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={`block text-[11px] font-semibold mb-1 ${
-                    isLight ? 'text-slate-700' : 'text-slate-400'
+                  <label htmlFor="kanban-card-column-select" className={`block text-[11px] font-semibold mb-1 ${
+                    isLight ? 'text-slate-700' : 'text-slate-300'
                   }`}>
                     {isId ? 'Kolom Status' : 'Column Status'}
                   </label>
@@ -959,6 +997,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                     </div>
                   ) : (
                     <select
+                      id="kanban-card-column-select"
                       value={editingCard.columnId}
                       onChange={(e) => {
                         setEditingCard({
@@ -979,8 +1018,8 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                 </div>
 
                 <div>
-                  <label className={`block text-[11px] font-semibold mb-1 ${
-                    isLight ? 'text-slate-700' : 'text-slate-400'
+                  <label htmlFor="kanban-card-priority-select" className={`block text-[11px] font-semibold mb-1 ${
+                    isLight ? 'text-slate-700' : 'text-slate-300'
                   }`}>
                     {isId ? 'Tingkat Prioritas' : 'Priority Level'}
                   </label>
@@ -996,6 +1035,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                     </div>
                   ) : (
                     <select
+                      id="kanban-card-priority-select"
                       value={editingCard.card.priority || 'medium'}
                       onChange={(e) => {
                         setEditingCard({
@@ -1018,8 +1058,8 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
 
               {/* Due date picker / display */}
               <div>
-                <label className={`block text-[11px] font-semibold mb-1 ${
-                  isLight ? 'text-slate-700' : 'text-slate-400'
+                <label htmlFor="kanban-card-due-input" className={`block text-[11px] font-semibold mb-1 ${
+                  isLight ? 'text-slate-700' : 'text-slate-300'
                 }`}>
                   {isId ? 'Tenggat Waktu (Due Date)' : 'Due Date'}
                 </label>
@@ -1036,6 +1076,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                 ) : (
                   <div className="flex items-center gap-2">
                     <input
+                      id="kanban-card-due-input"
                       type="date"
                       value={
                         editingCard.card.due_date
@@ -1062,7 +1103,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                             card: { ...editingCard.card, due_date: undefined },
                           });
                         }}
-                        className="px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white"
+                        className="px-2 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white"
                       >
                         {isId ? 'Hapus' : 'Clear'}
                       </button>
@@ -1073,8 +1114,8 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
 
               {/* Description / Notes */}
               <div>
-                <label className={`block text-[11px] font-semibold mb-1 ${
-                  isLight ? 'text-slate-700' : 'text-slate-400'
+                <label htmlFor="kanban-card-desc-input" className={`block text-[11px] font-semibold mb-1 ${
+                  isLight ? 'text-slate-700' : 'text-slate-300'
                 }`}>
                   {isId ? 'Deskripsi & Catatan Tambahan' : 'Description & Details'}
                 </label>
@@ -1083,13 +1124,14 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                     isLight ? 'bg-slate-50 border-slate-300 text-slate-800' : 'bg-slate-900 border-slate-700 text-slate-200'
                   }`}>
                     {editingCard.card.description || (
-                      <span className="italic text-slate-500">
+                      <span className="italic text-slate-400">
                         {isId ? 'Tidak ada catatan deskripsi.' : 'No description provided.'}
                       </span>
                     )}
                   </div>
                 ) : (
                   <textarea
+                    id="kanban-card-desc-input"
                     rows={3}
                     value={editingCard.card.description || ''}
                     onChange={(e) => {
@@ -1100,7 +1142,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                     }}
                     placeholder={isId ? 'Tuliskan catatan atau instruksi pengerjaan...' : 'Write notes or execution specs...'}
                     className={`w-full p-2.5 rounded-xl border text-xs outline-none custom-scrollbar leading-relaxed ${
-                      isLight ? 'bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400' : 'bg-slate-900 border-slate-700 text-white placeholder:text-slate-500'
+                      isLight ? 'bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-500' : 'bg-slate-900 border-slate-700 text-white placeholder:text-slate-400'
                     }`}
                   />
                 )}
@@ -1109,12 +1151,12 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
               {/* Sub-tasks / Checklist */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className={`text-[11px] font-semibold ${
-                    isLight ? 'text-slate-700' : 'text-slate-400'
+                  <label htmlFor="kanban-subtask-add-input" className={`text-[11px] font-semibold ${
+                    isLight ? 'text-slate-700' : 'text-slate-300'
                   }`}>
                     {isId ? 'Sub-Tugas / Checklist' : 'Sub-Tasks & Checklist'}
                   </label>
-                  <span className={`text-[10px] font-mono ${isLight ? 'text-slate-600' : 'text-slate-500'}`}>
+                  <span className={`text-[10px] font-mono ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                     {(editingCard.card.checklist || []).filter((c) => c.completed).length}/{(editingCard.card.checklist || []).length}
                   </span>
                 </div>
@@ -1131,9 +1173,9 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                       {isReadOnly ? (
                         <div className="flex items-center gap-2 flex-1 text-left min-w-0">
                           {item.completed ? (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" aria-hidden="true" />
                           ) : (
-                            <Circle className="w-4 h-4 text-slate-400 shrink-0" />
+                            <Circle className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
                           )}
                           <span className={`truncate ${item.completed ? 'line-through text-slate-400' : isLight ? 'text-slate-800' : 'text-slate-200'}`}>
                             {item.text}
@@ -1143,6 +1185,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                         <>
                           <button
                             type="button"
+                            aria-pressed={item.completed}
                             onClick={() => {
                               const nextChk = (editingCard.card.checklist || []).map((c, i) =>
                                 i === idx ? { ...c, completed: !c.completed } : c
@@ -1155,9 +1198,9 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                             className="flex items-center gap-2 flex-1 text-left min-w-0"
                           >
                             {item.completed ? (
-                              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" aria-hidden="true" />
                             ) : (
-                              <Circle className="w-4 h-4 text-slate-400 shrink-0" />
+                              <Circle className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
                             )}
                             <span className={`truncate ${item.completed ? 'line-through text-slate-400' : isLight ? 'text-slate-800' : 'text-slate-200'}`}>
                               {item.text}
@@ -1166,6 +1209,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
 
                           <button
                             type="button"
+                            aria-label={`${isId ? 'Hapus sub-tugas' : 'Delete sub-task'}: ${item.text}`}
                             onClick={() => {
                               const nextChk = (editingCard.card.checklist || []).filter((_, i) => i !== idx);
                               setEditingCard({
@@ -1173,9 +1217,9 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                                 card: { ...editingCard.card, checklist: nextChk },
                               });
                             }}
-                            className="p-0.5 text-slate-500 hover:text-red-400 rounded"
+                            className="p-0.5 text-slate-400 hover:text-red-400 rounded qalam-compact-touch"
                           >
-                            <Trash2 className="w-3 h-3" />
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
                           </button>
                         </>
                       )}
@@ -1187,6 +1231,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                 {!isReadOnly && (
                   <div className="flex items-center gap-2">
                     <input
+                      id="kanban-subtask-add-input"
                       type="text"
                       value={newChecklistText}
                       onChange={(e) => setNewChecklistText(e.target.value)}
@@ -1215,6 +1260,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                     />
                     <button
                       type="button"
+                      aria-label={isId ? 'Tambah sub-tugas baru' : 'Add new sub-task'}
                       onClick={() => {
                         if (!newChecklistText.trim()) return;
                         const nextItem: KanbanChecklistItem = {
@@ -1233,7 +1279,7 @@ export const ProjectKanbanEditor: React.FC<ProjectKanbanEditorProps> = ({
                       }}
                       className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 )}

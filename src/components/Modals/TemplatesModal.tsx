@@ -1,8 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useId, useState, useMemo } from 'react';
 import { X, Sparkles, Plus, FileText } from 'lucide-react';
-import type { NoteTemplate, AppLanguage } from '../../types';
+import type { AppLanguage } from '../../types';
 import { getTemplates, renderTemplateContent } from '../../services/templates';
 import { markdownToHtml } from '../../utils/markdown';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface TemplatesModalProps {
   isOpen: boolean;
@@ -20,13 +22,16 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
   theme = 'qalam-dark',
 }) => {
   const isId = language === 'id';
+  const t = getT(language);
+  const headingId = useId();
+  const modalRef = useFocusTrap<HTMLDivElement>(isOpen, onClose);
   const isLight =
     theme === 'qalam-light' ||
     theme === 'light' ||
     (typeof document !== 'undefined' && document.documentElement.classList.contains('light'));
   const templates = getTemplates(language);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(templates[0]?.id || '');
-  const selectedTemplate = templates.find((t) => t.id === selectedTemplateId) || templates[0];
+  const selectedTemplate = templates.find((tpl) => tpl.id === selectedTemplateId) || templates[0];
 
   const renderedContent = useMemo(() => {
     return renderTemplateContent(selectedTemplate?.content || '', isId ? 'Judul Catatan' : 'Note Title');
@@ -40,13 +45,15 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
       className={`fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 backdrop-blur-xs select-none animate-in fade-in duration-150 ${
         isLight ? 'bg-slate-900/40' : 'bg-black/80'
       }`}
     >
       <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
         className={`w-full h-full sm:h-[88vh] sm:max-w-4xl sm:rounded-2xl rounded-none shadow-2xl overflow-hidden flex flex-col transition-colors ${
           isLight
             ? 'bg-white border-0 sm:border border-slate-200 text-slate-900'
@@ -61,19 +68,20 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
         >
           <div className="flex items-center gap-2.5">
             <div
+              aria-hidden="true"
               className={`p-2 rounded-lg border ${
                 isLight
                   ? 'bg-blue-50 text-blue-600 border-blue-200'
                   : 'bg-blue-600/20 text-blue-400 border-blue-500/30'
               }`}
             >
-              <Sparkles className="w-5 h-5 text-blue-500" />
+              <Sparkles className="w-5 h-5 text-blue-500" aria-hidden="true" />
             </div>
             <div>
-              <h3 className={`text-sm sm:text-base font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              <h3 id={headingId} className={`text-sm sm:text-base font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 {isId ? 'Galeri Templat Catatan' : 'Note Templates Gallery'}
               </h3>
-              <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              <p className={`text-[11px] ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                 {isId
                   ? 'Sisipkan kerangka format terstruktur siap pakai ke dalam catatan Anda'
                   : 'Insert ready-to-use structured templates into your notes'}
@@ -81,15 +89,16 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            aria-label="Tutup"
+            aria-label={t.close}
             className={`p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg transition active:scale-95 ${
               isLight
-                ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800'
             }`}
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -97,6 +106,8 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
         <div className="flex flex-col md:flex-row flex-1 overflow-hidden min-h-0">
           {/* Template List */}
           <div
+            role="listbox"
+            aria-label={isId ? 'Daftar templat catatan' : 'Note templates list'}
             className={`flex flex-row md:flex-col overflow-x-auto md:overflow-y-auto md:w-72 shrink-0 border-b md:border-b-0 md:border-r p-2 gap-1.5 custom-scrollbar ${
               isLight ? 'bg-slate-50/90 border-slate-200' : 'bg-[#0b1120] border-slate-800'
             }`}
@@ -106,6 +117,9 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
               return (
                 <button
                   key={tpl.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
                   onClick={() => setSelectedTemplateId(tpl.id)}
                   className={`w-full flex items-start gap-2.5 p-3 rounded-xl text-left transition shrink-0 whitespace-nowrap md:whitespace-normal border ${
                     isSelected
@@ -115,7 +129,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                       : 'text-slate-200 hover:bg-slate-800/80 border-transparent hover:border-slate-700'
                   }`}
                 >
-                  <FileText className={`w-4 h-4 mt-0.5 shrink-0 ${isSelected ? 'text-white' : 'text-blue-500'}`} />
+                  <FileText className={`w-4 h-4 mt-0.5 shrink-0 ${isSelected ? 'text-white' : 'text-blue-500'}`} aria-hidden="true" />
                   <div className="min-w-0">
                     <div className={`text-xs font-semibold truncate ${isSelected ? 'text-white' : isLight ? 'text-slate-900' : 'text-white'}`}>
                       {tpl.title}
@@ -126,7 +140,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                           ? 'text-blue-100 font-normal'
                           : isLight
                           ? 'text-slate-600'
-                          : 'text-slate-400'
+                          : 'text-slate-300'
                       }`}
                     >
                       {tpl.description}
@@ -186,6 +200,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
             {/* Action Buttons */}
             <div className={`pt-4 border-t flex flex-wrap items-center justify-end gap-2.5 mt-4 ${isLight ? 'border-slate-200' : 'border-slate-800'}`}>
               <button
+                type="button"
                 onClick={() => {
                   const rendered = renderTemplateContent(selectedTemplate?.content || '', '');
                   onApplyTemplate(rendered, 'append', selectedTemplate?.title || '');
@@ -200,6 +215,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                 {isId ? '↳ Tambahkan di Akhir' : '↳ Append to Note'}
               </button>
               <button
+                type="button"
                 onClick={() => {
                   const rendered = renderTemplateContent(selectedTemplate?.content || '', '');
                   onApplyTemplate(rendered, 'replace', selectedTemplate?.title || '');
@@ -210,6 +226,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                 {isId ? 'Ganti Seluruh Catatan' : 'Replace Note Content'}
               </button>
               <button
+                type="button"
                 onClick={() => {
                   const rendered = renderTemplateContent(selectedTemplate?.content || '', '');
                   onApplyTemplate(rendered, 'new_note', selectedTemplate?.title || '');
@@ -217,7 +234,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                 }}
                 className="px-4 py-2 min-h-[42px] rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md transition active:scale-95 flex items-center gap-1.5"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4" aria-hidden="true" />
                 <span>{isId ? 'Buat Catatan Baru dari Templat' : 'Create New Note from Template'}</span>
               </button>
             </div>

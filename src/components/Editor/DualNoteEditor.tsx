@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Columns2,
   X,
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { Note, Folder, AppLanguage } from '../../types';
 import { NoteEditor } from './NoteEditor';
+import { getT } from '../../utils/i18n';
 
 interface DualNoteEditorProps {
   primaryNote: Note;
@@ -85,9 +86,17 @@ export const DualNoteEditor: React.FC<DualNoteEditorProps> = ({
 }) => {
   const isLight = theme === 'qalam-light';
   const isId = language === 'id';
+  const t = getT(language);
 
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [pickerSearch, setPickerSearch] = useState('');
+  const pickerSearchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isPickerOpen) {
+      setTimeout(() => pickerSearchRef.current?.focus(), 0);
+    }
+  }, [isPickerOpen]);
 
   // Available notes for right pane (excluding current primary note)
   const selectableNotes = useMemo(() => {
@@ -114,10 +123,10 @@ export const DualNoteEditor: React.FC<DualNoteEditorProps> = ({
       <div className="flex-1 h-full min-w-0 flex flex-col border-r border-slate-700/80">
         <div className="h-7 px-3 bg-[#171f2d] border-b border-slate-700/80 flex items-center justify-between text-[11px] font-medium text-slate-400 select-none shrink-0">
           <div className="flex items-center gap-1.5 truncate">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
-            <span className="text-slate-300 font-semibold">{isId ? 'Catatan Kiri (Utama)' : 'Left Note (Primary)'}</span>
-            <span className="text-slate-500">·</span>
-            <span className="truncate text-slate-400">{primaryNote.title || (isId ? 'Tanpa Judul' : 'Untitled')}</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" aria-hidden="true" />
+            <span className="text-slate-200 font-semibold">{isId ? 'Catatan Kiri (Utama)' : 'Left Note (Primary)'}</span>
+            <span className="text-slate-400" aria-hidden="true">·</span>
+            <span className="truncate text-slate-300">{primaryNote.title || t.untitled_note}</span>
           </div>
 
           <div className="flex items-center gap-1">
@@ -125,9 +134,9 @@ export const DualNoteEditor: React.FC<DualNoteEditorProps> = ({
               type="button"
               onClick={onSwapNotes}
               title={isId ? 'Tukar Posisi Catatan Kiri & Kanan' : 'Swap Left & Right Notes'}
-              className="p-1 rounded hover:bg-slate-700/60 hover:text-white transition flex items-center gap-1 text-[10px]"
+              className="p-1 rounded hover:bg-slate-700/60 hover:text-white text-slate-300 transition flex items-center gap-1 text-[10px]"
             >
-              <ArrowLeftRight className="w-3 h-3 text-blue-400" />
+              <ArrowLeftRight className="w-3 h-3 text-blue-400" aria-hidden="true" />
               <span>{isId ? 'Tukar' : 'Swap'}</span>
             </button>
           </div>
@@ -178,15 +187,17 @@ export const DualNoteEditor: React.FC<DualNoteEditorProps> = ({
             <button
               type="button"
               onClick={() => setIsPickerOpen((prev) => !prev)}
+              aria-expanded={isPickerOpen}
+              aria-haspopup="listbox"
               className="flex items-center gap-1.5 px-2 py-0.5 rounded hover:bg-slate-800 text-slate-200 transition text-[11px]"
               title={isId ? 'Pilih Catatan untuk Sisi Kanan' : 'Choose Note for Right Pane'}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-purple-500 shrink-0" />
+              <span className="w-1.5 h-1.5 rounded-full bg-purple-500 shrink-0" aria-hidden="true" />
               <span className="text-purple-300 font-semibold">{isId ? 'Catatan Kanan:' : 'Right Note:'}</span>
               <span className="font-medium text-white max-w-[150px] truncate">
-                {secondaryNote ? secondaryNote.title || (isId ? 'Tanpa Judul' : 'Untitled') : (isId ? 'Pilih Catatan...' : 'Select Note...')}
+                {secondaryNote ? secondaryNote.title || t.untitled_note : (isId ? 'Pilih Catatan...' : 'Select Note...')}
               </span>
-              <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+              <ChevronDown className="w-3 h-3 text-slate-300 shrink-0" aria-hidden="true" />
             </button>
 
             {/* Note Picker Dropdown Menu */}
@@ -199,14 +210,15 @@ export const DualNoteEditor: React.FC<DualNoteEditorProps> = ({
                 {/* Search Bar inside Picker */}
                 <div className="p-2 border-b border-slate-700/60 bg-slate-800/40">
                   <div className="relative flex items-center">
-                    <Search className="w-3 h-3 absolute left-2 text-slate-400" />
+                    <Search className="w-3 h-3 absolute left-2 text-slate-400" aria-hidden="true" />
                     <input
+                      ref={pickerSearchRef}
                       type="text"
-                      autoFocus
+                      aria-label={isId ? 'Cari catatan referensi' : 'Search reference note'}
                       value={pickerSearch}
                       onChange={(e) => setPickerSearch(e.target.value)}
                       placeholder={isId ? 'Cari catatan referensi...' : 'Search reference note...'}
-                      className="w-full bg-slate-950/80 text-[11px] text-slate-200 pl-7 pr-2 py-1 rounded border border-slate-700/80 focus:border-purple-500 focus:outline-none placeholder:text-slate-500"
+                      className="w-full bg-slate-950/80 text-[11px] text-slate-200 pl-7 pr-2 py-1 rounded border border-slate-700/80 focus:border-purple-500 focus:outline-none placeholder:text-slate-400"
                     />
                   </div>
                 </div>
@@ -219,17 +231,21 @@ export const DualNoteEditor: React.FC<DualNoteEditorProps> = ({
                       setIsPickerOpen(false);
                       onCreateSecondaryNote();
                     }}
-                    className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded hover:bg-purple-600/20 text-purple-400 hover:text-purple-300 transition text-left"
+                    className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded hover:bg-purple-600/20 text-purple-300 hover:text-purple-200 transition text-left"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{isId ? '+ Buat Catatan Baru di Sisi Kanan' : '+ Create New Note on Right'}</span>
                   </button>
                 </div>
 
                 {/* Notes List */}
-                <div className="overflow-y-auto p-1 divide-y divide-slate-800/40">
+                <div
+                  role="listbox"
+                  aria-label={isId ? 'Daftar catatan referensi' : 'Reference notes list'}
+                  className="overflow-y-auto p-1 divide-y divide-slate-800/40"
+                >
                   {selectableNotes.length === 0 ? (
-                    <div className="p-3 text-center text-xs text-slate-500">
+                    <div className="p-3 text-center text-xs text-slate-400">
                       {isId ? 'Tidak ada catatan ditemukan' : 'No notes found'}
                     </div>
                   ) : (
@@ -240,6 +256,8 @@ export const DualNoteEditor: React.FC<DualNoteEditorProps> = ({
                         <button
                           key={n.id}
                           type="button"
+                          role="option"
+                          aria-selected={isCurrent}
                           onClick={() => {
                             onSelectSecondaryNote(n.id);
                             setIsPickerOpen(false);
@@ -247,12 +265,12 @@ export const DualNoteEditor: React.FC<DualNoteEditorProps> = ({
                           className={`w-full text-left px-2 py-1.5 rounded text-xs transition flex flex-col gap-0.5 ${
                             isCurrent
                               ? 'bg-purple-600/30 text-white font-medium'
-                              : 'hover:bg-slate-800/80 text-slate-300 hover:text-white'
+                              : 'hover:bg-slate-800/80 text-slate-200 hover:text-white'
                           }`}
                         >
-                          <span className="truncate font-medium">{n.title || (isId ? 'Catatan Tanpa Judul' : 'Untitled Note')}</span>
-                          <span className="text-[10px] text-slate-500 flex items-center gap-1">
-                            <FolderIcon className="w-2.5 h-2.5" />
+                          <span className="truncate font-medium">{n.title || t.untitled_note}</span>
+                          <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                            <FolderIcon className="w-2.5 h-2.5" aria-hidden="true" />
                             <span>{f?.title || (isId ? 'Umum' : 'Default')}</span>
                           </span>
                         </button>
@@ -269,10 +287,11 @@ export const DualNoteEditor: React.FC<DualNoteEditorProps> = ({
             <button
               type="button"
               onClick={onCloseDualView}
+              aria-label={t.close_dual_editor}
               title={isId ? 'Tutup Mode Layar Ganda (Kembali ke 1 Catatan)' : 'Close Dual View (Back to Single Note)'}
-              className="p-1 rounded hover:bg-red-500/20 hover:text-red-400 text-slate-400 transition"
+              className="p-1 rounded hover:bg-red-500/20 hover:text-red-300 text-slate-300 transition"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -313,12 +332,12 @@ export const DualNoteEditor: React.FC<DualNoteEditorProps> = ({
               theme={theme}
             />
           ) : (
-            <div className="flex flex-col items-center justify-center h-full text-slate-500 p-6 text-center">
-              <Columns2 className="w-8 h-8 text-slate-600 mb-2" />
-              <p className="text-xs font-medium text-slate-300 mb-1">
+            <div className="flex flex-col items-center justify-center h-full text-slate-400 p-6 text-center">
+              <Columns2 className="w-8 h-8 text-slate-400 mb-2" aria-hidden="true" />
+              <p className="text-xs font-medium text-slate-200 mb-1">
                 {isId ? 'Belum Ada Catatan Referensi di Sisi Kanan' : 'No Reference Note on the Right'}
               </p>
-              <p className="text-[11px] text-slate-500 max-w-xs mb-3">
+              <p className="text-[11px] text-slate-400 max-w-xs mb-3">
                 {isId
                   ? 'Pilih catatan lain untuk dibaca atau diedit berdampingan.'
                   : 'Select another note to read or edit side-by-side.'}

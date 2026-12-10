@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Paperclip, Upload, Link, AlertCircle, Check, FileText } from 'lucide-react';
 import type { AppLanguage } from '../../types';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface FileAttachmentModalProps {
   isOpen: boolean;
@@ -20,6 +22,8 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
   theme = 'qalam-dark',
 }) => {
   const isId = language === 'id';
+  const t = getT(language);
+  const dialogRef = useFocusTrap<HTMLDivElement>(isOpen, onClose);
   const isLight =
     theme === 'qalam-light' ||
     theme === 'light' ||
@@ -119,6 +123,10 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
       }`}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="file-attachment-modal-title"
         className={`border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col max-h-[90vh] transition-colors ${
           isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#1e293b] border-slate-700/80 text-slate-100'
         }`}
@@ -131,36 +139,42 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
         >
           <div className="flex items-center gap-2 font-bold text-sm">
             <div
+              aria-hidden="true"
               className={`p-1.5 rounded-lg ${
                 isLight ? 'bg-emerald-100 text-emerald-800' : 'bg-emerald-500/10 text-emerald-400'
               }`}
             >
               <Paperclip className="w-4 h-4" />
             </div>
-            <span>{isId ? 'Sisipkan Berkas Lampiran' : 'Insert File Attachment'}</span>
+            <h3 id="file-attachment-modal-title">{isId ? 'Sisipkan Berkas Lampiran' : 'Insert File Attachment'}</h3>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label={t.close}
             className={`p-1.5 rounded-lg transition ${
               isLight
                 ? 'hover:bg-slate-200 text-slate-600 hover:text-slate-900'
                 : 'hover:bg-slate-700 text-slate-400 hover:text-white'
             }`}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         {/* Tab Switcher: Dari Folder vs Dari Tautan */}
         <div className={`px-5 pt-4 pb-1 shrink-0 ${isLight ? 'bg-white' : 'bg-[#1e293b]'}`}>
           <div
+            role="tablist"
+            aria-label={isId ? 'Sumber lampiran' : 'Attachment source'}
             className={`grid grid-cols-2 p-1 border rounded-xl gap-1 ${
               isLight ? 'bg-slate-200/90 border-slate-300' : 'bg-slate-800/80 border-slate-700/70'
             }`}
           >
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'file'}
               onClick={() => {
                 setActiveTab('file');
                 setError('');
@@ -173,12 +187,14 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isId ? 'Dari Folder' : 'From Folder'}</span>
             </button>
 
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'url'}
               onClick={() => {
                 setActiveTab('url');
                 setError('');
@@ -192,7 +208,7 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Link className="w-3.5 h-3.5" />
+              <Link className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isId ? 'Dari Tautan / URL' : 'From Link / URL'}</span>
             </button>
           </div>
@@ -202,13 +218,14 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
         <form onSubmit={handleSubmit} className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
           {error && (
             <div
+              role="alert"
               className={`p-2.5 rounded-lg border text-xs flex items-center gap-2 ${
                 isLight
                   ? 'bg-red-50 border-red-300 text-red-800 font-medium'
                   : 'bg-red-950/50 border-red-800/60 text-red-300'
               }`}
             >
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
@@ -219,6 +236,7 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
               <input
                 type="file"
                 ref={fileInputRef}
+                aria-label={isId ? 'Pilih berkas lampiran dari perangkat' : 'Choose attachment file from device'}
                 onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
                     handleFileSelect(e.target.files[0]);
@@ -228,12 +246,13 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
               />
 
               {!selectedFile ? (
-                <div
+                <button
+                  type="button"
                   onDragOver={handleDragOver}
                   onDragLeave={handleDragLeave}
                   onDrop={handleDrop}
                   onClick={() => fileInputRef.current?.click()}
-                  className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2.5 ${
+                  className={`w-full border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2.5 ${
                     isDragging
                       ? isLight
                         ? 'border-emerald-600 bg-emerald-50 text-emerald-900 scale-[0.99]'
@@ -243,23 +262,24 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
                       : 'border-slate-700 hover:border-slate-500 bg-slate-800/40 text-slate-300 hover:bg-slate-800/60'
                   }`}
                 >
-                  <div
+                  <span
+                    aria-hidden="true"
                     className={`w-10 h-10 rounded-full flex items-center justify-center ${
                       isLight ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-emerald-500/10 text-emerald-400'
                     }`}
                   >
                     <Paperclip className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className={`font-bold text-xs mb-0.5 ${isLight ? 'text-slate-900' : 'text-slate-200'}`}>
+                  </span>
+                  <span className="block">
+                    <span className={`block font-bold text-xs mb-0.5 ${isLight ? 'text-slate-900' : 'text-slate-200'}`}>
                       {isId ? 'Pilih Berkas dari Folder' : 'Select File from Folder'}
-                    </p>
-                    <p className={`text-[11px] ${isLight ? 'text-slate-600 font-medium' : 'text-slate-400'}`}>
+                    </span>
+                    <span className={`block text-[11px] ${isLight ? 'text-slate-600 font-medium' : 'text-slate-400'}`}>
                       {isId
                         ? 'Klik untuk memilih dokumen atau seret berkas ke sini'
                         : 'Click to browse or drag & drop document here'}
-                    </p>
-                  </div>
+                    </span>
+                  </span>
                   <span
                     className={`inline-block px-2.5 py-1 rounded text-[10px] font-mono font-bold ${
                       isLight ? 'bg-slate-200 border border-slate-300 text-slate-800' : 'bg-slate-700/80 text-slate-300'
@@ -267,7 +287,7 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
                   >
                     PDF, DOCX, XLSX, PPTX, ZIP, TXT, CSV, dll.
                   </span>
-                </div>
+                </button>
               ) : (
                 <div
                   className={`p-3 border rounded-xl space-y-3 ${
@@ -309,10 +329,11 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
             /* TAB 2: EXTERNAL FILE URL / CLOUD LINK */
             <div className="space-y-3">
               <div>
-                <label className={`block font-bold mb-1.5 ${isLight ? 'text-slate-900' : 'text-slate-300'}`}>
+                <label htmlFor="attachment-url-input" className={`block font-bold mb-1.5 ${isLight ? 'text-slate-900' : 'text-slate-300'}`}>
                   {isId ? 'Alamat URL / Tautan Berkas' : 'File URL / Cloud Link'}
                 </label>
                 <input
+                  id="attachment-url-input"
                   ref={urlInputRef}
                   type="url"
                   value={fileUrl}
@@ -324,7 +345,7 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
                   className={`w-full px-3 py-2 border rounded-lg text-xs font-mono font-medium transition outline-hidden ${
                     isLight
                       ? 'bg-white border-slate-300 text-slate-900 placeholder-slate-500 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-500'
-                      : 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-500 focus:border-emerald-500'
+                      : 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-400 focus:border-emerald-500'
                   }`}
                 />
               </div>
@@ -333,10 +354,11 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
 
           {/* Custom Name / Label Input */}
           <div className={`pt-2 border-t ${isLight ? 'border-slate-300' : 'border-slate-700/50'}`}>
-            <label className={`block font-bold mb-1.5 ${isLight ? 'text-slate-900' : 'text-slate-300'}`}>
+            <label htmlFor="attachment-name-input" className={`block font-bold mb-1.5 ${isLight ? 'text-slate-900' : 'text-slate-300'}`}>
               {isId ? 'Nama Berkas / Label Tampilan Tautan' : 'File Name / Display Label'}
             </label>
             <input
+              id="attachment-name-input"
               type="text"
               value={fileName}
               onChange={(e) => setFileName(e.target.value)}
@@ -344,7 +366,7 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
               className={`w-full px-3 py-2 border rounded-lg text-xs font-medium transition outline-hidden ${
                 isLight
                   ? 'bg-white border-slate-300 text-slate-900 placeholder-slate-500 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-500'
-                  : 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-500 focus:border-emerald-500'
+                  : 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-400 focus:border-emerald-500'
               }`}
             />
           </div>
@@ -371,7 +393,7 @@ export const FileAttachmentModal: React.FC<FileAttachmentModalProps> = ({
               type="submit"
               className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition flex items-center gap-1.5 active:scale-95"
             >
-              <Check className="w-4 h-4" />
+              <Check className="w-4 h-4" aria-hidden="true" />
               <span>{isId ? 'Sisipkan Berkas' : 'Insert Attachment'}</span>
             </button>
           </div>

@@ -231,45 +231,55 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
         {/* Left: Title & Mode Toggle */}
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex items-center gap-1.5 font-bold text-xs shrink-0">
-            <Code className="w-4 h-4 text-blue-500 shrink-0" />
+            <Code className="w-4 h-4 text-blue-500 shrink-0" aria-hidden="true" />
             <span className="hidden sm:inline">
               {isId ? 'Inspektur Kode' : 'Source Inspector'}
             </span>
             <span className={`px-1.5 py-0.5 rounded text-[10px] uppercase font-semibold ${
-              isLight ? 'bg-slate-200 text-slate-600' : 'bg-slate-800 text-slate-400'
+              isLight ? 'bg-slate-200 text-slate-700' : 'bg-slate-800 text-slate-300'
             }`}>
               {isId ? 'Hanya-Baca' : 'Read-Only'}
             </span>
           </div>
 
           {/* Mode Switcher Tabs */}
-          <div className={`flex items-center rounded p-0.5 border ${
-            isLight ? 'bg-white border-slate-200' : 'bg-[#111926] border-slate-700/70'
-          }`}>
+          <div
+            role="group"
+            aria-label={isId ? 'Format tampilan kode sumber' : 'Source code format view'}
+            className={`flex items-center rounded p-0.5 border ${
+              isLight ? 'bg-white border-slate-200' : 'bg-[#111926] border-slate-700/70'
+            }`}
+          >
             <button
               type="button"
               onClick={() => setSourceMode('html')}
+              aria-pressed={sourceMode === 'html'}
               title={isId ? 'Tampilkan HTML Bersih' : 'View Clean HTML'}
               className={`px-2 py-0.5 rounded text-[11px] font-semibold transition flex items-center gap-1 ${
                 sourceMode === 'html'
                   ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-400 hover:text-white'
+                  : isLight
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
-              <FileCode2 className="w-3 h-3" />
+              <FileCode2 className="w-3 h-3" aria-hidden="true" />
               <span>HTML</span>
             </button>
             <button
               type="button"
               onClick={() => setSourceMode('markdown')}
+              aria-pressed={sourceMode === 'markdown'}
               title={isId ? 'Tampilkan Representasi Markdown' : 'View Markdown Representation'}
               className={`px-2 py-0.5 rounded text-[11px] font-semibold transition flex items-center gap-1 ${
                 sourceMode === 'markdown'
                   ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-400 hover:text-white'
+                  : isLight
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
-              <FileText className="w-3 h-3" />
+              <FileText className="w-3 h-3" aria-hidden="true" />
               <span>MD</span>
             </button>
           </div>
@@ -286,7 +296,7 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
                   : 'bg-blue-950/50 border-blue-800/80 text-blue-300'
               }`}
             >
-              <Sparkles className="w-3 h-3 text-blue-400 shrink-0" />
+              <Sparkles className="w-3 h-3 text-blue-400 shrink-0" aria-hidden="true" />
               <span>
                 &lt;{(activeBlockTag || 'block').toLowerCase()}&gt;
               </span>
@@ -300,7 +310,9 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
             title={isId ? 'Salin seluruh kode sumber ke papan klip' : 'Copy entire source code to clipboard'}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs font-semibold transition shrink-0 active:scale-95 ${
               copied
-                ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500/50'
+                ? isLight
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-400'
+                  : 'bg-emerald-600/20 text-emerald-300 border-emerald-500/50'
                 : isLight
                 ? 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300 shadow-xs'
                 : 'bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border-blue-500/40'
@@ -308,14 +320,14 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
           >
             {copied ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span className="text-emerald-400 whitespace-nowrap">
+                <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap">
                   {isId ? 'Kode Disalin!' : 'Copied!'}
                 </span>
               </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <Copy className="w-3.5 h-3.5 text-blue-400 shrink-0" aria-hidden="true" />
                 <span className="whitespace-nowrap">
                   {isId ? 'Salin Kode' : 'Copy Code'}
                 </span>
@@ -328,14 +340,15 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
             <button
               type="button"
               onClick={onClose}
+              aria-label={isId ? 'Tutup Inspektur Kode' : 'Close Source Inspector'}
               title={isId ? 'Tutup Inspektur Kode' : 'Close Source Inspector'}
               className={`p-1 rounded transition ${
                 isLight
-                  ? 'hover:bg-slate-200 text-slate-500 hover:text-slate-800'
-                  : 'hover:bg-slate-700/80 text-slate-400 hover:text-white'
+                  ? 'hover:bg-slate-200 text-slate-600 hover:text-slate-900'
+                  : 'hover:bg-slate-700/80 text-slate-300 hover:text-white'
               }`}
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -344,6 +357,8 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
       {/* Code Viewer Body with Line Numbers & Synchronized Highlighting */}
       <div
         ref={containerRef}
+        role="region"
+        aria-label={isId ? 'Penampil kode sumber catatan' : 'Note source code viewer'}
         className="flex-1 overflow-y-auto overflow-x-auto custom-scrollbar select-text flex flex-col"
       >
         <div className="min-w-full inline-block py-2">
@@ -352,6 +367,7 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
               activeBlockIndex !== null &&
               activeBlockIndex !== undefined &&
               line.blockIndex === activeBlockIndex;
+            const isInteractive = line.blockIndex !== null && Boolean(onSelectBlock);
 
             return (
               <div
@@ -359,11 +375,36 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
                 ref={(el) => {
                   lineRefs.current[line.lineNumber] = el;
                 }}
-                onClick={() => {
-                  if (line.blockIndex !== null && onSelectBlock) {
-                    onSelectBlock(line.blockIndex);
-                  }
-                }}
+                role={isInteractive ? 'button' : undefined}
+                tabIndex={isInteractive ? 0 : undefined}
+                aria-label={
+                  isInteractive
+                    ? isId
+                      ? `Baris ${line.lineNumber}, pilih blok`
+                      : `Line ${line.lineNumber}, select block`
+                    : undefined
+                }
+                onClick={
+                  isInteractive
+                    ? () => {
+                        if (line.blockIndex !== null && onSelectBlock) {
+                          onSelectBlock(line.blockIndex);
+                        }
+                      }
+                    : undefined
+                }
+                onKeyDown={
+                  isInteractive
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          if (line.blockIndex !== null && onSelectBlock) {
+                            onSelectBlock(line.blockIndex);
+                          }
+                        }
+                      }
+                    : undefined
+                }
                 className={`flex items-stretch text-[12px] leading-5 transition-colors group ${
                   line.blockIndex !== null ? 'cursor-pointer' : ''
                 } ${
@@ -378,14 +419,15 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
               >
                 {/* Line Number Gutter */}
                 <div
+                  aria-hidden="true"
                   className={`w-11 shrink-0 select-none text-right pr-3 font-mono text-[11px] py-0.5 border-r transition-colors ${
                     isCurrentBlock
                       ? isLight
                         ? 'text-blue-700 font-bold border-blue-200 bg-blue-100/50'
                         : 'text-blue-300 font-bold border-blue-800/60 bg-blue-950/40'
                       : isLight
-                      ? 'text-slate-400 border-slate-200/80 bg-slate-50/50'
-                      : 'text-slate-600 border-slate-800/80 bg-[#121824]/40'
+                      ? 'text-slate-500 border-slate-200/80 bg-slate-50/50'
+                      : 'text-slate-400 border-slate-800/80 bg-[#121824]/40'
                   }`}
                 >
                   {line.lineNumber}
@@ -415,8 +457,8 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
                       isCurrentBlock
                         ? 'opacity-100 bg-blue-600 text-white font-bold'
                         : isLight
-                        ? 'bg-slate-200 text-slate-600'
-                        : 'bg-slate-800 text-slate-400'
+                        ? 'bg-slate-200 text-slate-700'
+                        : 'bg-slate-800 text-slate-300'
                     }`}
                   >
                     {line.blockTag}
@@ -432,17 +474,17 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
       <div
         className={`px-3 py-1.5 border-t text-[11px] flex items-center justify-between shrink-0 font-sans ${
           isLight
-            ? 'bg-slate-100 border-slate-200 text-slate-500'
-            : 'bg-[#121824] border-slate-800 text-slate-400'
+            ? 'bg-slate-100 border-slate-200 text-slate-600'
+            : 'bg-[#121824] border-slate-800 text-slate-300'
         }`}
       >
         <div className="flex items-center gap-2">
           <span>{lines.length} {isId ? 'baris' : 'lines'}</span>
-          <span>•</span>
+          <span aria-hidden="true">•</span>
           <span>{blockCount} {isId ? 'blok elemen' : 'block elements'}</span>
         </div>
         <div className="flex items-center gap-1.5 text-[10px]">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
           <span>{isId ? 'Sinkronisasi Otomatis' : 'Live Sync'}</span>
         </div>
       </div>

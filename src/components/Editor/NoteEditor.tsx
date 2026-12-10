@@ -163,6 +163,46 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const isUndoRedoAction = useRef(false);
   const currentNoteIdRef = useRef<string>(note.id);
   const readingContainerRef = useRef<HTMLDivElement | null>(null);
+  const tagInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (showTagInput) {
+      setTimeout(() => tagInputRef.current?.focus(), 0);
+    }
+  }, [showTagInput]);
+
+  // Delegated click handler for Mobile Reading Mode (avoids clickable-div JSX violation)
+  const readingClickHandlerRef = useRef<(e: MouseEvent) => void>(() => {});
+  readingClickHandlerRef.current = (e: MouseEvent) => {
+    const target = e.target as HTMLElement;
+    const wikiLinkEl = target.closest('a[data-wikilink]');
+    if (wikiLinkEl) {
+      e.preventDefault();
+      const targetTitle = decodeURIComponent(wikiLinkEl.getAttribute('data-wikilink') || '');
+      if (targetTitle && onOpenWikiLink) {
+        onOpenWikiLink(targetTitle);
+      }
+      return;
+    }
+    const attLinkEl = target.closest('a[data-attachment-id], a[href^="attachment:"]');
+    if (attLinkEl) {
+      e.preventDefault();
+      const attId =
+        attLinkEl.getAttribute('data-attachment-id') ||
+        (attLinkEl.getAttribute('href') || '').replace('attachment:', '').trim();
+      if (attId) {
+        downloadAttachment(attId);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const el = readingContainerRef.current;
+    if (!el || !isMobile || !mobileReadingMode) return;
+    const listener = (e: MouseEvent) => readingClickHandlerRef.current(e);
+    el.addEventListener('click', listener);
+    return () => el.removeEventListener('click', listener);
+  }, [isMobile, mobileReadingMode, note.id]);
 
   // Initialize or reset history and scroll when switching note
   useEffect(() => {
@@ -1473,15 +1513,24 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           {/* If To-Do, display completion checkbox */}
           {note.is_todo && (
             <button
+              type="button"
               onClick={isReadOnlyMode ? undefined : handleToggleTodo}
               disabled={isReadOnlyMode}
+              aria-pressed={Boolean(note.todo_completed)}
+              aria-label={
+                isReadOnlyMode
+                  ? language === 'id'
+                    ? 'Mode Pratinjau (Hanya Lihat)'
+                    : 'Preview Mode (Read Only)'
+                  : `${note.todo_completed ? t.mark_incomplete : t.mark_complete}: ${note.title || t.untitled_note}`
+              }
               title={isReadOnlyMode ? (language === 'id' ? 'Mode Pratinjau (Hanya Lihat)' : 'Preview Mode (Read Only)') : note.todo_completed ? t.mark_incomplete : t.mark_complete}
-              className={`transition shrink-0 ${isReadOnlyMode ? 'opacity-80 cursor-default' : isLight ? 'text-slate-500 hover:text-blue-600' : 'text-slate-400 hover:text-blue-400'}`}
+              className={`transition shrink-0 ${isReadOnlyMode ? 'opacity-80 cursor-default' : isLight ? 'text-slate-600 hover:text-blue-600' : 'text-slate-300 hover:text-blue-400'}`}
             >
               {note.todo_completed ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-500 fill-emerald-100 dark:fill-emerald-950/40" />
+                <CheckCircle2 className="w-5 h-5 text-emerald-500 fill-emerald-100 dark:fill-emerald-950/40" aria-hidden="true" />
               ) : (
-                <Circle className="w-5 h-5 text-slate-400 hover:text-blue-500" />
+                <Circle className="w-5 h-5 text-slate-400 hover:text-blue-500" aria-hidden="true" />
               )}
             </button>
           )}
@@ -1498,12 +1547,13 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           ) : (
             <input
               type="text"
+              aria-label={t.note_title_label}
               dir={isRtl ? 'rtl' : 'ltr'}
               value={note.title}
               onChange={handleTitleChange}
               placeholder={t.note_title_placeholder}
               className={`flex-1 min-w-0 bg-transparent text-base sm:text-lg font-bold focus:outline-none tracking-tight select-text truncate ${
-                isLight ? 'text-slate-900 placeholder:text-slate-400' : 'text-white placeholder:text-slate-500'
+                isLight ? 'text-slate-900 placeholder:text-slate-500' : 'text-white placeholder:text-slate-400'
               } ${isRtl ? 'text-right' : 'text-left'}`}
             />
           )}
@@ -1513,6 +1563,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               <button
                 type="button"
                 onClick={onOpenGraphView}
+                aria-label={t.open_graph_view}
                 title={language === 'id' ? 'Lihat dalam Grafik Pengetahuan (Ctrl+G)' : 'View in Knowledge Graph (Ctrl+G)'}
                 className={`flex items-center gap-1 p-1.5 sm:px-2 sm:py-1 rounded-lg border text-xs font-medium transition shrink-0 active:scale-95 ${
                   isLight
@@ -1520,7 +1571,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     : 'bg-emerald-950/40 hover:bg-emerald-900/60 text-emerald-300 border-emerald-800/60'
                 }`}
               >
-                <Share2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <Share2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
                 <span className="hidden lg:inline">{language === 'id' ? 'Grafik' : 'Graph'}</span>
               </button>
             )}
@@ -1530,6 +1581,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               <button
                 type="button"
                 onClick={handleConvertToKanban}
+                aria-label={t.open_kanban_board}
                 title={language === 'id' ? 'Ubah menjadi Papan Kanban Proyek' : 'Convert to Project Kanban Board'}
                 className={`flex items-center gap-1 p-1.5 sm:px-2 sm:py-1 rounded-lg border text-xs font-medium transition shrink-0 active:scale-95 ${
                   isLight
@@ -1537,7 +1589,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     : 'bg-blue-950/60 hover:bg-blue-900/80 text-blue-300 border-blue-800/80'
                 }`}
               >
-                <Kanban className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                <Kanban className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
                 <span className="hidden lg:inline">{language === 'id' ? 'Papan Kanban' : 'Kanban'}</span>
               </button>
             )}
@@ -1554,13 +1606,14 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 : 'bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 font-medium'
             }`}
           >
-            <FolderIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+            <FolderIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
             {isReadOnlyMode ? (
               <span className="font-medium max-w-[150px] truncate">
                 {folders.find((f) => f.id === note.folder_id)?.title || (language === 'id' ? 'Buku Catatan' : 'Notebook')}
               </span>
             ) : (
               <select
+                aria-label={t.notebooks}
                 value={note.folder_id}
                 onChange={handleFolderChange}
                 className={`bg-transparent border-0 border-none outline-none text-xs font-medium cursor-pointer max-w-[150px] truncate ${
@@ -1585,7 +1638,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   : 'bg-amber-950/40 text-amber-300 font-medium'
               }`}
             >
-              <Calendar className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <Calendar className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
               {isReadOnlyMode ? (
                 <span className="font-medium">
                   {note.todo_due ? new Date(note.todo_due).toLocaleDateString(language === 'id' ? 'id-ID' : 'en-US') : '-'}
@@ -1594,17 +1647,20 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 <>
                   <input
                     type="date"
+                    aria-label={t.alarm_due_date}
                     value={note.todo_due ? formatLocalDate(note.todo_due) : ''}
                     onChange={handleDueDateChange}
                     className="bg-transparent text-xs font-medium outline-none cursor-pointer"
                   />
                   {note.todo_due > 0 && (
                     <button
+                      type="button"
                       onClick={() => onUpdateNote({ todo_due: 0, updated_time: Date.now() })}
+                      aria-label={t.clear_due_date}
                       title={t.clear_due_date}
-                      className="ml-0.5 text-amber-700 dark:text-amber-400 hover:text-red-600 transition"
+                      className="ml-0.5 text-amber-700 dark:text-amber-300 hover:text-red-600 transition"
                     >
-                      <X className="w-2.5 h-2.5" />
+                      <X className="w-2.5 h-2.5" aria-hidden="true" />
                     </button>
                   )}
                 </>
@@ -1614,7 +1670,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
           {/* Tags list */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <TagIcon className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-slate-500' : 'text-slate-400'}`} />
+            <TagIcon className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-slate-600' : 'text-slate-300'}`} aria-hidden="true" />
             {note.tags && note.tags.length > 0 ? (
               note.tags.map((tName) => (
                 <span
@@ -1622,25 +1678,28 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium shrink-0 transition-colors ${
                     isLight
                       ? 'bg-slate-100 hover:bg-slate-200/80 text-slate-700'
-                      : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300'
+                      : 'bg-slate-800/80 hover:bg-slate-700 text-slate-200'
                   }`}
                 >
-                  <span className="opacity-40 text-[10px] select-none font-mono">#</span>
+                  <span className="opacity-60 text-[10px] select-none font-mono" aria-hidden="true">#</span>
                   <span>{tName}</span>
                   {!isReadOnlyMode && (
                     <button
+                      type="button"
                       onClick={() => handleRemoveTag(tName)}
+                      aria-label={`${t.remove_tag_prefix} ${tName}`}
+                      title={`${t.remove_tag_prefix} ${tName}`}
                       className={`ml-0.5 p-0.5 rounded transition ${
-                        isLight ? 'text-slate-400 hover:text-red-600 hover:bg-red-50' : 'text-slate-500 hover:text-red-400 hover:bg-slate-700'
+                        isLight ? 'text-slate-600 hover:text-red-600 hover:bg-red-50' : 'text-slate-300 hover:text-red-400 hover:bg-slate-700'
                       }`}
                     >
-                      <X className="w-2.5 h-2.5" />
+                      <X className="w-2.5 h-2.5" aria-hidden="true" />
                     </button>
                   )}
                 </span>
               ))
             ) : (
-              <span className={`text-xs italic shrink-0 ${isLight ? 'text-slate-500' : 'text-slate-500'}`}>{t.no_tags}</span>
+              <span className={`text-xs italic shrink-0 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>{t.no_tags}</span>
             )}
 
             {/* Add tag button / input */}
@@ -1649,7 +1708,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 {showTagInput ? (
                   <div className="flex items-center gap-1 shrink-0">
                     <input
+                      ref={tagInputRef}
                       type="text"
+                      aria-label={t.add_tag}
                       value={newTagInput}
                       onChange={(e) => setNewTagInput(e.target.value)}
                       onKeyDown={(e) => {
@@ -1657,33 +1718,38 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                         if (e.key === 'Escape') setShowTagInput(false);
                       }}
                       placeholder="tag..."
-                      autoFocus
                       className={`text-[11px] px-1.5 py-0.5 rounded border border-blue-500 outline-none w-16 ${
-                        isLight ? 'bg-white text-slate-900' : 'bg-slate-900 text-slate-200'
+                        isLight ? 'bg-white text-slate-900 placeholder:text-slate-500' : 'bg-slate-900 text-slate-200 placeholder:text-slate-400'
                       }`}
                     />
                     <button
+                      type="button"
                       onClick={() => handleAddTag(newTagInput)}
-                      className="text-blue-600 hover:text-blue-700 font-bold text-xs"
+                      aria-label={t.add_tag}
+                      className="text-blue-500 hover:text-blue-400 font-bold text-xs"
                     >
-                      ✓
+                      <span aria-hidden="true">✓</span>
                     </button>
                     <button
+                      type="button"
                       onClick={() => setShowTagInput(false)}
-                      className={`text-xs ${isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-500 hover:text-slate-300'}`}
+                      aria-label={t.cancel}
+                      className={`text-xs ${isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-slate-200'}`}
                     >
-                      ✕
+                      <span aria-hidden="true">✕</span>
                     </button>
                   </div>
                 ) : (
                   <button
+                    type="button"
                     onClick={() => setShowTagInput(true)}
+                    aria-label={t.add_tag}
                     title={t.add_tag}
                     className={`p-0.5 rounded transition shrink-0 ${
-                      isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                      isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200' : 'text-slate-300 hover:text-white hover:bg-slate-800'
                     }`}
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 )}
               </>
@@ -1698,7 +1764,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               ? 'bg-blue-50 border-blue-200 text-blue-800'
               : 'bg-blue-950/40 border-blue-800/50 text-blue-300'
           }`}>
-            <Eye className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+            <Eye className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
             <span>{language === 'id' ? 'Mode Pratinjau: Tampilan baca saja (hanya lihat).' : 'Preview Mode: Read-only view (view only).'}</span>
           </div>
         )}
@@ -1714,10 +1780,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           >
             <span
               className={`flex items-center gap-1.5 text-[11px] font-bold shrink-0 ${
-                isLight ? 'text-slate-900' : 'text-slate-300'
+                isLight ? 'text-slate-900' : 'text-slate-200'
               }`}
             >
-              <Paperclip className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <Paperclip className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               {t.attachments_label}
             </span>
             {note.attachments.map((att) => {
@@ -1747,7 +1813,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                       isLight ? 'hover:text-blue-700' : 'hover:text-blue-400'
                     }`}
                   >
-                    <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
                     <span
                       className={`truncate max-w-[150px] font-semibold ${
                         isLight ? 'text-slate-900 group-hover:text-blue-700' : 'text-slate-100 group-hover:text-blue-300'
@@ -1762,14 +1828,16 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     )}
                     {isUrl ? (
                       <ExternalLink
+                        aria-hidden="true"
                         className={`w-3 h-3 shrink-0 transition ${
-                          isLight ? 'text-slate-500 group-hover:text-blue-700' : 'text-slate-400 group-hover:text-blue-400'
+                          isLight ? 'text-slate-600 group-hover:text-blue-700' : 'text-slate-300 group-hover:text-blue-400'
                         }`}
                       />
                     ) : (
                       <Download
+                        aria-hidden="true"
                         className={`w-3 h-3 shrink-0 transition ${
-                          isLight ? 'text-slate-500 group-hover:text-blue-700' : 'text-slate-400 group-hover:text-blue-400'
+                          isLight ? 'text-slate-600 group-hover:text-blue-700' : 'text-slate-300 group-hover:text-blue-400'
                         }`}
                       />
                     )}
@@ -1777,14 +1845,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => handleRemoveAttachment(att.id)}
+                    aria-label={`${t.remove_attachment_prefix} ${att.name}`}
                     title={language === 'id' ? 'Hapus lampiran' : 'Remove attachment'}
                     className={`ml-1 p-0.5 rounded transition ${
                       isLight
-                        ? 'text-slate-500 hover:text-red-700 hover:bg-red-100/80'
-                        : 'text-slate-400 hover:text-red-400 hover:bg-slate-700/60'
+                        ? 'text-slate-600 hover:text-red-700 hover:bg-red-100/80'
+                        : 'text-slate-300 hover:text-red-400 hover:bg-slate-700/60'
                     }`}
                   >
-                    <Trash2 className="w-3 h-3" />
+                    <Trash2 className="w-3 h-3" aria-hidden="true" />
                   </button>
                 </div>
               );
@@ -1847,44 +1916,27 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         {isEncryptedAndLocked ? (
           <div className="h-full w-full flex flex-col items-center justify-center p-8 text-center bg-[#182130]">
             <div className="w-16 h-16 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mb-4">
-              <Lock className="w-8 h-8 text-amber-400" />
+              <Lock className="w-8 h-8 text-amber-400" aria-hidden="true" />
             </div>
             <h3 className="text-lg font-bold text-white mb-2">{t.locked_note_title}</h3>
-            <p className="text-xs text-slate-400 max-w-sm mb-6 leading-relaxed">
+            <p className="text-xs text-slate-300 max-w-sm mb-6 leading-relaxed">
               {t.locked_note_desc}
             </p>
             <button
+              type="button"
               onClick={onRequestUnlock}
               className="flex items-center gap-2 px-4 py-2 rounded bg-amber-600 hover:bg-amber-500 text-white font-medium text-xs shadow-md transition"
             >
-              <Lock className="w-3.5 h-3.5" />
+              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{t.unlock_vault_btn}</span>
             </button>
           </div>
         ) : isMobile && mobileReadingMode ? (
           /* Mobile Distraction-Free Reading Mode (Reading View) */
           <div
-            onClick={(e) => {
-              const target = e.target as HTMLElement;
-              const wikiLinkEl = target.closest('a[data-wikilink]');
-              if (wikiLinkEl) {
-                e.preventDefault();
-                const targetTitle = decodeURIComponent(wikiLinkEl.getAttribute('data-wikilink') || '');
-                if (targetTitle && onOpenWikiLink) {
-                  onOpenWikiLink(targetTitle);
-                }
-                return;
-              }
-              const attLinkEl = target.closest('a[data-attachment-id], a[href^="attachment:"]');
-              if (attLinkEl) {
-                e.preventDefault();
-                const attId = attLinkEl.getAttribute('data-attachment-id') || (attLinkEl.getAttribute('href') || '').replace('attachment:', '').trim();
-                if (attId) {
-                  downloadAttachment(attId);
-                }
-              }
-            }}
             ref={readingContainerRef}
+            role="region"
+            aria-label={language === 'id' ? 'Pratinjau baca catatan' : 'Note reading view'}
             className={`flex-1 overflow-y-auto px-4 py-4 sm:px-6 custom-scrollbar select-text ${
               isLight ? 'bg-white text-slate-900' : 'bg-[#1e2738] text-slate-100'
             }`}
@@ -1905,6 +1957,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                       <WYSIWYGEditor
                         key={`wysiwyg-insp-${note.id}`}
                         noteId={note.id}
+                        noteTitle={note.title}
                         content={note.body}
                         htmlContent={note.body_html}
                         onChange={handleBodyChange}
@@ -1940,6 +1993,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   <WYSIWYGEditor
                     key={`wysiwyg-${note.id}`}
                     noteId={note.id}
+                    noteTitle={note.title}
                     content={note.body}
                     htmlContent={note.body_html}
                     onChange={handleBodyChange}
@@ -1956,6 +2010,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               {settingsEditorMode === 'markdown' && markdownViewMode === 'raw' && (
                 <MarkdownEditor
                   key={`raw-${note.id}`}
+                  noteTitle={note.title}
                   content={note.body}
                   onChange={(md) => handleBodyChange(md)}
                   isRtl={isRtl}
@@ -1969,6 +2024,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               {settingsEditorMode === 'markdown' && markdownViewMode === 'split' && (
                 <SplitEditor
                   key={`split-${note.id}`}
+                  noteTitle={note.title}
                   content={note.body}
                   onChange={(md) => handleBodyChange(md)}
                   isRtl={isRtl}

@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import { renderKatex } from '../../utils/markdown';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface CheatSheetItem {
   id: string;
@@ -51,6 +53,8 @@ export const MarkdownCheatSheetModal: React.FC<MarkdownCheatSheetModalProps> = (
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const dialogRef = useFocusTrap<HTMLDivElement>(isOpen, onClose);
+  const t = getT(language);
 
   // Sync activeCategory when mathOnly or initialCategory changes
   React.useEffect(() => {
@@ -250,7 +254,7 @@ export const MarkdownCheatSheetModal: React.FC<MarkdownCheatSheetModalProps> = (
       category: 'code',
       title: isId ? 'Blok Kode dengan Bahasa' : 'Fenced Code Block',
       syntax: '```typescript\nfunction salam(nama: string): string {\n  return `Halo, ${nama}!`;\n}\n```',
-      preview: '<div class="bg-slate-900 border border-slate-800 p-2.5 rounded text-xs font-mono text-emerald-400"><div><span class="text-slate-500">// TypeScript</span></div><div>function salam(nama: string): string { ... }</div></div>',
+      preview: '<div class="bg-slate-900 border border-slate-800 p-2.5 rounded text-xs font-mono text-emerald-400"><div><span class="text-slate-400">// TypeScript</span></div><div>function salam(nama: string): string { ... }</div></div>',
       description: isId ? 'Gunakan tiga backtick (```) diikuti nama bahasa (ts, js, py, html, css, json).' : 'Use triple backticks with language identifier.',
     },
 
@@ -416,20 +420,22 @@ export const MarkdownCheatSheetModal: React.FC<MarkdownCheatSheetModalProps> = (
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150 select-none"
-    >
-      <div className="relative w-full h-full sm:h-auto max-w-4xl bg-[#1b2434] border-0 sm:border border-slate-700 sm:rounded-2xl rounded-none shadow-2xl overflow-hidden flex flex-col sm:max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150 select-none">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cheatsheet-modal-title"
+        className="relative w-full h-full sm:h-auto max-w-4xl bg-[#1b2434] border-0 sm:border border-slate-700 sm:rounded-2xl rounded-none shadow-2xl overflow-hidden flex flex-col sm:max-h-[90vh]"
+      >
         {/* Modal Header */}
         <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 bg-[#202b3f] border-b border-slate-700/80 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0 pr-2">
-            <div className="p-2 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 shrink-0">
+            <div className="p-2 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 shrink-0" aria-hidden="true">
               {mathOnly ? <Calculator className="w-5 h-5 text-blue-400" /> : <BookOpen className="w-5 h-5" />}
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2 flex-wrap">
+              <h3 id="cheatsheet-modal-title" className="text-sm sm:text-base font-bold text-white flex items-center gap-2 flex-wrap">
                 <span className="truncate">
                   {mathOnly
                     ? (isId ? 'Panduan Rumus Matematika (LaTeX)' : 'Math Formula & LaTeX Guide')
@@ -454,11 +460,12 @@ export const MarkdownCheatSheetModal: React.FC<MarkdownCheatSheetModalProps> = (
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
+              type="button"
               onClick={onClose}
-              aria-label="Tutup"
+              aria-label={t.close}
               className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-white rounded-lg hover:bg-slate-700/60 active:scale-95 transition shrink-0"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -467,37 +474,42 @@ export const MarkdownCheatSheetModal: React.FC<MarkdownCheatSheetModalProps> = (
         <div className="px-6 py-3 bg-[#182130] border-b border-slate-700/70 flex flex-wrap items-center justify-between gap-3">
           {/* Search Input */}
           <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label={mathOnly ? (isId ? 'Cari rumus matematika' : 'Search math formulas') : (isId ? 'Cari sintaks Markdown' : 'Search Markdown syntax')}
               placeholder={
                 mathOnly
                   ? (isId ? 'Cari rumus matematika (misal: tambah, kali, bagi, pecahan, pangkat, akar)...' : 'Search math formulas (e.g. add, multiply, divide, fraction, power, sqrt)...')
                   : (isId ? 'Cari sintaks (misal: tabel, checklist, tebal, math)...' : 'Search syntax (e.g. table, checklist, bold, math)...')
               }
-              className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-slate-900/80 border border-slate-700 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+              className="w-full pl-9 pr-8 py-1.5 rounded-lg bg-slate-900/80 border border-slate-700 text-xs text-slate-200 placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
             />
             {searchQuery && (
               <button
+                type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs"
+                aria-label={t.clear_search}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs p-0.5"
               >
-                ✕
+                <span aria-hidden="true">✕</span>
               </button>
             )}
           </div>
 
           {/* Quick Categories - hide when mathOnly is true */}
           {!mathOnly && (
-            <div className="flex items-center gap-1 overflow-x-auto pb-1 max-w-full">
+            <div className="flex items-center gap-1 overflow-x-auto pb-1 max-w-full" role="group" aria-label={isId ? 'Kategori sintaks' : 'Syntax categories'}>
               {categories.map((cat) => {
                 const Icon = cat.icon;
                 const isActive = activeCategory === cat.id;
                 return (
                   <button
                     key={cat.id}
+                    type="button"
+                    aria-pressed={isActive}
                     onClick={() => setActiveCategory(cat.id)}
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition ${
                       isActive
@@ -505,7 +517,7 @@ export const MarkdownCheatSheetModal: React.FC<MarkdownCheatSheetModalProps> = (
                         : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
                     }`}
                   >
-                    <Icon className="w-3 h-3" />
+                    <Icon className="w-3 h-3" aria-hidden="true" />
                     <span>{cat.label}</span>
                   </button>
                 );
@@ -532,29 +544,31 @@ export const MarkdownCheatSheetModal: React.FC<MarkdownCheatSheetModalProps> = (
                     <h4 className="text-xs font-bold text-white">{item.title}</h4>
                     <div className="flex items-center gap-1.5">
                       <button
+                        type="button"
                         onClick={() => handleCopy(item.id, item.syntax)}
                         title={isId ? 'Salin Sintaks' : 'Copy Syntax'}
                         className="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
                       >
                         {copiedId === item.id ? (
                           <>
-                            <Check className="w-3 h-3 text-emerald-400" />
+                            <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
                             <span className="text-emerald-400">{isId ? 'Tersalin' : 'Copied'}</span>
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3 h-3" />
+                            <Copy className="w-3 h-3" aria-hidden="true" />
                             <span>{isId ? 'Salin' : 'Copy'}</span>
                           </>
                         )}
                       </button>
                       {onInsertSnippet && (
                         <button
+                          type="button"
                           onClick={() => handleInsert(item.syntax)}
                           title={isId ? 'Sisipkan langsung ke dalam catatan' : 'Insert into note'}
                           className="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-blue-600/30 hover:bg-blue-600/50 text-blue-300 border border-blue-500/40 hover:text-white transition"
                         >
-                          <PlusCircle className="w-3 h-3" />
+                          <PlusCircle className="w-3 h-3" aria-hidden="true" />
                           <span>{isId ? 'Sisipkan' : 'Insert'}</span>
                         </button>
                       )}
@@ -571,7 +585,7 @@ export const MarkdownCheatSheetModal: React.FC<MarkdownCheatSheetModalProps> = (
 
                   {/* Preview Box */}
                   <div className="mt-2.5 pt-2 border-t border-slate-800/80">
-                    <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider mb-1 block">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1 block">
                       {isId ? 'Hasil Render:' : 'Rendered Output:'}
                     </span>
                     <div
@@ -588,7 +602,7 @@ export const MarkdownCheatSheetModal: React.FC<MarkdownCheatSheetModalProps> = (
         {/* Modal Footer */}
         <div className="px-3 sm:px-6 py-2.5 sm:py-3 bg-[#202b3f] border-t border-slate-700/80 flex items-center justify-between gap-2 sm:gap-3 text-xs text-slate-400">
           <div className="hidden md:flex items-center gap-2 min-w-0">
-            <HelpCircle className="w-4 h-4 text-blue-400 shrink-0" />
+            <HelpCircle className="w-4 h-4 text-blue-400 shrink-0" aria-hidden="true" />
             <span className="truncate">
               {isId
                 ? 'Tip: Anda dapat beralih ke Mode Split di bilah alat untuk melihat pratinjau langsung berdampingan.'
@@ -603,15 +617,16 @@ export const MarkdownCheatSheetModal: React.FC<MarkdownCheatSheetModalProps> = (
               className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 hover:text-white border border-blue-500/30 text-[11px] sm:text-xs font-semibold transition shrink-0 active:scale-95"
               title={isId ? 'Daftar lengkap ratusan rumus dan fungsi matematika KaTeX resmi' : 'Full list of supported KaTeX math functions'}
             >
-              <ExternalLink className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+              <ExternalLink className="w-3.5 h-3.5 text-blue-400 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">{isId ? 'Panduan Resmi KaTeX (katex.org)' : 'Official KaTeX Guide (katex.org)'}</span>
               <span className="inline sm:hidden">{isId ? 'Panduan KaTeX ↗' : 'KaTeX Guide ↗'}</span>
             </a>
             <button
+              type="button"
               onClick={onClose}
               className="px-3 sm:px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-[11px] sm:text-xs font-medium transition shrink-0 active:scale-95"
             >
-              {isId ? 'Tutup' : 'Close'}
+              {t.close}
             </button>
           </div>
         </div>

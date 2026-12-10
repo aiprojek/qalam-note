@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Image as ImageIcon, Upload, Link, AlertCircle, Check, Eye } from 'lucide-react';
 import type { AppLanguage } from '../../types';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface ImageModalProps {
   isOpen: boolean;
@@ -20,6 +22,8 @@ export const ImageModal: React.FC<ImageModalProps> = ({
   theme = 'qalam-dark',
 }) => {
   const isId = language === 'id';
+  const t = getT(language);
+  const dialogRef = useFocusTrap<HTMLDivElement>(isOpen, onClose);
   const isLight =
     theme === 'qalam-light' ||
     theme === 'light' ||
@@ -130,6 +134,10 @@ export const ImageModal: React.FC<ImageModalProps> = ({
       }`}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="image-modal-title"
         className={`border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col max-h-[90vh] transition-colors ${
           isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-[#1e293b] border-slate-700/80 text-slate-100'
         }`}
@@ -141,31 +149,36 @@ export const ImageModal: React.FC<ImageModalProps> = ({
           }`}
         >
           <div className="flex items-center gap-2 font-bold text-sm">
-            <div className={`p-1.5 rounded-lg ${isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/10 text-blue-400'}`}>
+            <div className={`p-1.5 rounded-lg ${isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/10 text-blue-400'}`} aria-hidden="true">
               <ImageIcon className="w-4 h-4" />
             </div>
-            <span>{isId ? 'Sisipkan Gambar' : 'Insert Image'}</span>
+            <h3 id="image-modal-title">{isId ? 'Sisipkan Gambar' : 'Insert Image'}</h3>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label={t.close}
             className={`p-1.5 rounded-lg transition ${
               isLight ? 'hover:bg-slate-200 text-slate-600 hover:text-slate-900' : 'hover:bg-slate-700 text-slate-400 hover:text-white'
             }`}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         {/* Tab Switcher: Dari Folder vs Dari Tautan */}
         <div className={`px-5 pt-4 pb-1 shrink-0 ${isLight ? 'bg-white' : 'bg-[#1e293b]'}`}>
           <div
+            role="tablist"
+            aria-label={isId ? 'Sumber gambar' : 'Image source'}
             className={`grid grid-cols-2 p-1 border rounded-xl gap-1 ${
               isLight ? 'bg-slate-200/90 border-slate-300' : 'bg-slate-800/80 border-slate-700/70'
             }`}
           >
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'file'}
               onClick={() => {
                 setActiveTab('file');
                 setError('');
@@ -178,12 +191,14 @@ export const ImageModal: React.FC<ImageModalProps> = ({
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isId ? 'Dari Folder' : 'From Folder'}</span>
             </button>
 
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'url'}
               onClick={() => {
                 setActiveTab('url');
                 setError('');
@@ -197,7 +212,7 @@ export const ImageModal: React.FC<ImageModalProps> = ({
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Link className="w-3.5 h-3.5" />
+              <Link className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isId ? 'Dari Tautan / URL' : 'From Link / URL'}</span>
             </button>
           </div>
@@ -207,13 +222,14 @@ export const ImageModal: React.FC<ImageModalProps> = ({
         <form onSubmit={handleSubmit} className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
           {error && (
             <div
+              role="alert"
               className={`p-2.5 rounded-lg border text-xs flex items-center gap-2 ${
                 isLight
                   ? 'bg-red-50 border-red-300 text-red-800 font-medium'
                   : 'bg-red-950/50 border-red-800/60 text-red-300'
               }`}
             >
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
@@ -225,6 +241,7 @@ export const ImageModal: React.FC<ImageModalProps> = ({
                 type="file"
                 ref={fileInputRef}
                 accept="image/*"
+                aria-label={isId ? 'Pilih berkas gambar dari perangkat' : 'Choose image file from device'}
                 onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
                     handleFileSelect(e.target.files[0]);
@@ -234,12 +251,13 @@ export const ImageModal: React.FC<ImageModalProps> = ({
               />
 
               {!selectedFile ? (
-                <div
+                <button
+                  type="button"
                   onDragOver={handleDragOver}
                   onDragLeave={handleDragLeave}
                   onDrop={handleDrop}
                   onClick={() => fileInputRef.current?.click()}
-                  className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2.5 ${
+                  className={`w-full border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2.5 ${
                     isDragging
                       ? isLight
                         ? 'border-blue-600 bg-blue-50 text-blue-900 scale-[0.99]'
@@ -249,23 +267,24 @@ export const ImageModal: React.FC<ImageModalProps> = ({
                       : 'border-slate-700 hover:border-slate-500 bg-slate-800/40 text-slate-300 hover:bg-slate-800/60'
                   }`}
                 >
-                  <div
+                  <span
+                    aria-hidden="true"
                     className={`w-10 h-10 rounded-full flex items-center justify-center ${
                       isLight ? 'bg-blue-100 text-blue-700 border border-blue-200' : 'bg-blue-500/10 text-blue-400'
                     }`}
                   >
                     <Upload className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className={`font-bold text-xs mb-0.5 ${isLight ? 'text-slate-900' : 'text-slate-200'}`}>
+                  </span>
+                  <span className="block">
+                    <span className={`block font-bold text-xs mb-0.5 ${isLight ? 'text-slate-900' : 'text-slate-200'}`}>
                       {isId ? 'Pilih Gambar dari Folder' : 'Select Image from Folder'}
-                    </p>
-                    <p className={`text-[11px] ${isLight ? 'text-slate-600 font-medium' : 'text-slate-400'}`}>
+                    </span>
+                    <span className={`block text-[11px] ${isLight ? 'text-slate-600 font-medium' : 'text-slate-400'}`}>
                       {isId
                         ? 'Klik untuk membuka berkas atau seret gambar ke sini'
                         : 'Click to browse or drag & drop image here'}
-                    </p>
-                  </div>
+                    </span>
+                  </span>
                   <span
                     className={`inline-block px-2.5 py-1 rounded text-[10px] font-mono font-bold ${
                       isLight ? 'bg-slate-200 border border-slate-300 text-slate-800' : 'bg-slate-700/80 text-slate-300'
@@ -273,7 +292,7 @@ export const ImageModal: React.FC<ImageModalProps> = ({
                   >
                     PNG, JPG, WebP, GIF, SVG
                   </span>
-                </div>
+                </button>
               ) : (
                 <div
                   className={`p-3 border rounded-xl space-y-3 ${
@@ -287,13 +306,18 @@ export const ImageModal: React.FC<ImageModalProps> = ({
                           isLight ? 'bg-white border-slate-300' : 'bg-black/40 border-slate-700'
                         }`}
                       >
-                        <img src={filePreviewUrl} alt="Preview" className="w-full h-full object-cover" />
+                        <img
+                          src={filePreviewUrl}
+                          alt={altText.trim() || selectedFile.name || t.image_preview_alt}
+                          className="w-full h-full object-cover"
+                        />
                       </div>
                     ) : (
                       <div
                         className={`w-16 h-16 rounded-lg flex items-center justify-center shrink-0 ${
                           isLight ? 'bg-slate-200 text-slate-600' : 'bg-slate-700 text-slate-400'
                         }`}
+                        aria-hidden="true"
                       >
                         <ImageIcon className="w-6 h-6" />
                       </div>
@@ -323,11 +347,12 @@ export const ImageModal: React.FC<ImageModalProps> = ({
             /* TAB 2: IMAGE URL / WEB LINK */
             <div className="space-y-3">
               <div>
-                <label className={`block font-bold mb-1.5 ${isLight ? 'text-slate-900' : 'text-slate-300'}`}>
+                <label htmlFor="image-modal-url-input" className={`block font-bold mb-1.5 ${isLight ? 'text-slate-900' : 'text-slate-300'}`}>
                   {isId ? 'Alamat URL Gambar Web' : 'Web Image URL'}
                 </label>
                 <div className="relative">
                   <input
+                    id="image-modal-url-input"
                     ref={urlInputRef}
                     type="url"
                     value={imageUrl}
@@ -339,7 +364,7 @@ export const ImageModal: React.FC<ImageModalProps> = ({
                     className={`w-full px-3 py-2 border rounded-lg text-xs font-mono font-medium transition outline-hidden ${
                       isLight
                         ? 'bg-white border-slate-300 text-slate-900 placeholder-slate-500 focus:border-blue-600 focus:ring-1 focus:ring-blue-500'
-                        : 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-500 focus:border-blue-500'
+                        : 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-400 focus:border-blue-500'
                     }`}
                   />
                 </div>
@@ -353,7 +378,7 @@ export const ImageModal: React.FC<ImageModalProps> = ({
                   }`}
                 >
                   <div className={`flex items-center gap-1.5 text-[11px] font-bold ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-                    <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
                     <span>{isId ? 'Pratinjau Gambar:' : 'Image Preview:'}</span>
                   </div>
                   <div
@@ -363,7 +388,7 @@ export const ImageModal: React.FC<ImageModalProps> = ({
                   >
                     <img
                       src={imageUrl.trim()}
-                      alt="Pratinjau"
+                      alt={altText.trim() || t.image_preview_alt}
                       onError={(e) => {
                         (e.target as HTMLElement).style.display = 'none';
                       }}
@@ -380,10 +405,11 @@ export const ImageModal: React.FC<ImageModalProps> = ({
 
           {/* Alt / Caption Text Input */}
           <div className={`pt-2 border-t ${isLight ? 'border-slate-300' : 'border-slate-700/50'}`}>
-            <label className={`block font-bold mb-1.5 ${isLight ? 'text-slate-900' : 'text-slate-300'}`}>
+            <label htmlFor="image-modal-alt-input" className={`block font-bold mb-1.5 ${isLight ? 'text-slate-900' : 'text-slate-300'}`}>
               {isId ? 'Teks Keterangan / Alternatif (Opsional)' : 'Caption / Alt Text (Optional)'}
             </label>
             <input
+              id="image-modal-alt-input"
               type="text"
               value={altText}
               onChange={(e) => setAltText(e.target.value)}
@@ -391,7 +417,7 @@ export const ImageModal: React.FC<ImageModalProps> = ({
               className={`w-full px-3 py-2 border rounded-lg text-xs font-medium transition outline-hidden ${
                 isLight
                   ? 'bg-white border-slate-300 text-slate-900 placeholder-slate-500 focus:border-blue-600 focus:ring-1 focus:ring-blue-500'
-                  : 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-500 focus:border-blue-500'
+                  : 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-400 focus:border-blue-500'
               }`}
             />
           </div>
@@ -418,7 +444,7 @@ export const ImageModal: React.FC<ImageModalProps> = ({
               type="submit"
               className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md transition flex items-center gap-1.5 active:scale-95"
             >
-              <Check className="w-4 h-4" />
+              <Check className="w-4 h-4" aria-hidden="true" />
               <span>{isId ? 'Sisipkan Gambar' : 'Insert Image'}</span>
             </button>
           </div>

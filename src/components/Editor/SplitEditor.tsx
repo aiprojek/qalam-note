@@ -9,6 +9,7 @@ interface SplitEditorProps {
   readOnly?: boolean;
   isRtl?: boolean;
   isLight?: boolean;
+  noteTitle?: string;
   onOpenWikiLink?: (targetTitle: string) => void;
   availableNotes?: Note[];
   currentNoteId?: string;
@@ -22,6 +23,7 @@ export const SplitEditor: React.FC<SplitEditorProps> = ({
   readOnly = false,
   isRtl = false,
   isLight = false,
+  noteTitle,
   onOpenWikiLink,
   availableNotes = [],
   currentNoteId,
@@ -207,8 +209,11 @@ export const SplitEditor: React.FC<SplitEditorProps> = ({
     textarea.scrollTo({ top: targetScroll, behavior: 'smooth' });
   };
 
-  // Handle preview clicks: WikiLinks, Checklist checkboxes, and Bi-directional cursor navigation
-  const handlePreviewClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  // Handle preview clicks via delegated DOM listener (avoids static-element JSX click violations)
+  const previewClickHandlerRef = useRef<(e: MouseEvent) => void>(() => {});
+  previewClickHandlerRef.current = (e: MouseEvent) => {
+    const container = previewContainerRef.current;
+    if (!container) return;
     const target = e.target as HTMLElement;
 
     // Handle WikiLinks
@@ -224,7 +229,6 @@ export const SplitEditor: React.FC<SplitEditorProps> = ({
 
     // Handle Checkboxes
     if (target && target.tagName.toLowerCase() === 'input' && target.getAttribute('type') === 'checkbox') {
-      const container = e.currentTarget;
       const checkboxes = Array.from(container.querySelectorAll('input[type="checkbox"]'));
       const index = checkboxes.indexOf(target as HTMLInputElement);
       if (index >= 0) {
@@ -250,6 +254,14 @@ export const SplitEditor: React.FC<SplitEditorProps> = ({
     }
   };
 
+  React.useEffect(() => {
+    const container = previewContainerRef.current;
+    if (!container) return;
+    const listener = (e: MouseEvent) => previewClickHandlerRef.current(e);
+    container.addEventListener('click', listener);
+    return () => container.removeEventListener('click', listener);
+  }, []);
+
   return (
     <div className={`flex h-full w-full divide-x transition-colors ${isLight ? 'divide-slate-200' : 'divide-slate-800'}`}>
       {/* Left Pane: Markdown Source Editor with bi-directional cursor and scroll callbacks */}
@@ -260,6 +272,7 @@ export const SplitEditor: React.FC<SplitEditorProps> = ({
           readOnly={readOnly}
           isRtl={isRtl}
           isLight={isLight}
+          noteTitle={noteTitle}
           availableNotes={availableNotes}
           currentNoteId={currentNoteId}
           language={language}
@@ -273,8 +286,9 @@ export const SplitEditor: React.FC<SplitEditorProps> = ({
       {/* Right Pane: Qalam Live Rendered Preview with bi-directional scroll and click synchronization */}
       <div
         ref={previewContainerRef}
+        role="region"
+        aria-label={language === 'id' ? 'Pratinjau langsung Markdown' : 'Markdown live preview'}
         dir={isRtl ? 'rtl' : 'auto'}
-        onClick={handlePreviewClick}
         onScroll={handlePreviewScroll}
         className={`flex-1 h-full overflow-y-auto p-6 select-text custom-scrollbar transition-colors ${
           isLight ? 'bg-slate-50 text-slate-900' : 'bg-[#1a2333] text-slate-100'

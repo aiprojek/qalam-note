@@ -14,6 +14,8 @@ import {
   toRoman,
   toAlpha,
 } from '../../utils/listStyles';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 import type { AppLanguage } from '../../types';
 
 export interface SelectedListStylePayload {
@@ -54,7 +56,8 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
   anchorEl,
 }) => {
   const isId = language === 'id';
-  const menuRef = useRef<HTMLDivElement>(null);
+  const t = getT(language);
+  const menuRef = useFocusTrap<HTMLDivElement>(isOpen, onClose);
 
   const [activeTab, setActiveTab] = useState<'bullet' | 'ordered'>(mode);
   const [showCustomConfig, setShowCustomConfig] = useState(false);
@@ -157,8 +160,11 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
   const menuContent = (
     <>
       {/* Fullscreen transparent backdrop overlay for clean outside-click dismissal */}
-      <div
-        className="fixed inset-0 z-[9998] cursor-default bg-black/20 backdrop-blur-[0.5px] transition-opacity"
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="fixed inset-0 w-full h-full z-[9998] cursor-default bg-black/20 backdrop-blur-[0.5px] transition-opacity"
         onClick={(e) => {
           e.stopPropagation();
           onClose();
@@ -176,22 +182,25 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
       {/* Floating Popover Container */}
       <div
         ref={menuRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={isId ? 'Pilihan gaya daftar' : 'List style options'}
         style={getStylePosition()}
         className={`w-80 max-w-[calc(100vw-16px)] rounded-xl shadow-2xl overflow-hidden text-xs animate-in fade-in zoom-in-95 duration-100 select-none border transition-colors ${
           isLight
             ? 'bg-white border-slate-200 text-slate-800 shadow-xl'
             : 'bg-[#1e293b] border-slate-700/90 text-slate-200 shadow-2xl'
         }`}
-        onClick={(e) => e.stopPropagation()}
-        onMouseDown={(e) => e.stopPropagation()}
       >
         {/* Top Header / Mode Switch Tabs */}
         <div className={`flex items-center justify-between border-b px-2 py-1.5 ${
           isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-900/60 border-slate-700/80'
         }`}>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1" role="tablist" aria-label={isId ? 'Jenis daftar' : 'List type'}>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'bullet'}
               onClick={() => {
                 setActiveTab('bullet');
                 setShowCustomConfig(false);
@@ -204,11 +213,13 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
                   : 'text-slate-400 hover:text-white hover:bg-slate-800'
               }`}
             >
-              <List className="w-3.5 h-3.5" />
+              <List className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isId ? 'Poin (Bullet)' : 'Bullets'}</span>
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'ordered'}
               onClick={() => {
                 setActiveTab('ordered');
                 setShowCustomConfig(false);
@@ -221,7 +232,7 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
                   : 'text-slate-400 hover:text-white hover:bg-slate-800'
               }`}
             >
-              <ListOrdered className="w-3.5 h-3.5" />
+              <ListOrdered className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isId ? 'Penomoran / Abjad' : 'Numbering'}</span>
             </button>
           </div>
@@ -229,13 +240,14 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className={`p-1 rounded transition ${
+            aria-label={t.close}
+            className={`p-1 rounded transition qalam-compact-touch ${
               isLight
                 ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
 
@@ -376,10 +388,10 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
               }`}
             >
               <div className="flex items-center gap-1.5">
-                <Sliders className="w-3.5 h-3.5" />
+                <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{isId ? 'Atur Format Sendiri / Kustomisasi...' : 'Define Custom Format...'}</span>
               </div>
-              <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+              <ChevronRight className="w-3.5 h-3.5 opacity-60" aria-hidden="true" />
             </button>
           </div>
         ) : (
@@ -389,7 +401,7 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
               <div className={`flex items-center gap-1.5 font-bold text-xs ${
                 isLight ? 'text-slate-800' : 'text-slate-200'
               }`}>
-                <Sliders className="w-3.5 h-3.5 text-blue-500" />
+                <Sliders className="w-3.5 h-3.5 text-blue-500" aria-hidden="true" />
                 <span>
                   {activeTab === 'bullet'
                     ? isId
@@ -404,7 +416,7 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
                 type="button"
                 onClick={() => setShowCustomConfig(false)}
                 className={`text-[11px] font-medium transition ${
-                  isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'
+                  isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 {isId ? 'Kembali' : 'Back'}
@@ -414,8 +426,8 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
             {activeTab === 'bullet' ? (
               <div className="space-y-2.5">
                 <div>
-                  <label className={`block text-[11px] font-semibold mb-1 ${
-                    isLight ? 'text-slate-700' : 'text-slate-400'
+                  <label htmlFor="custom-bullet-symbol-input" className={`block text-[11px] font-semibold mb-1 ${
+                    isLight ? 'text-slate-700' : 'text-slate-300'
                   }`}>
                     {isId ? 'Pilih Ikon Cepat atau Ketik Simbol:' : 'Select Emoji or Type Symbol:'}
                   </label>
@@ -424,6 +436,8 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
                       <button
                         key={emoji}
                         type="button"
+                        aria-label={`${isId ? 'Pilih simbol' : 'Select symbol'} ${emoji}`}
+                        aria-pressed={customBulletSymbol === emoji}
                         onClick={() => setCustomBulletSymbol(emoji)}
                         className={`w-7 h-7 rounded text-sm flex items-center justify-center transition cursor-pointer ${
                           customBulletSymbol === emoji
@@ -433,12 +447,13 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
                             : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
                         }`}
                       >
-                        {emoji}
+                        <span aria-hidden="true">{emoji}</span>
                       </button>
                     ))}
                   </div>
                   <div className="flex items-center gap-2">
                     <input
+                      id="custom-bullet-symbol-input"
                       type="text"
                       value={customBulletSymbol}
                       onChange={(e) => setCustomBulletSymbol(e.target.value)}
@@ -449,7 +464,7 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
                           : 'bg-slate-900 border-slate-700 text-white focus:border-blue-500'
                       }`}
                     />
-                    <div className={`w-9 h-8 rounded border flex items-center justify-center text-base font-bold shrink-0 ${
+                    <div aria-hidden="true" className={`w-9 h-8 rounded border flex items-center justify-center text-base font-bold shrink-0 ${
                       isLight
                         ? 'bg-slate-100 border-slate-300 text-blue-600'
                         : 'bg-slate-800 border-slate-700 text-blue-400'
@@ -481,12 +496,13 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
             ) : (
               <div className="space-y-2.5">
                 <div>
-                  <label className={`block text-[11px] font-semibold mb-1 ${
-                    isLight ? 'text-slate-700' : 'text-slate-400'
+                  <label htmlFor="custom-num-type-select" className={`block text-[11px] font-semibold mb-1 ${
+                    isLight ? 'text-slate-700' : 'text-slate-300'
                   }`}>
                     {isId ? 'Gaya Penomoran Dasar:' : 'Numbering Style:'}
                   </label>
                   <select
+                    id="custom-num-type-select"
                     value={customNumType}
                     onChange={(e) => setCustomNumType(e.target.value as any)}
                     className={`w-full rounded px-2.5 py-1.5 text-xs focus:outline-none border ${
@@ -505,12 +521,13 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className={`block text-[11px] font-semibold mb-1 ${
-                      isLight ? 'text-slate-700' : 'text-slate-400'
+                    <label htmlFor="custom-num-prefix-input" className={`block text-[11px] font-semibold mb-1 ${
+                      isLight ? 'text-slate-700' : 'text-slate-300'
                     }`}>
                       {isId ? 'Awalan (Prefix):' : 'Prefix:'}
                     </label>
                     <input
+                      id="custom-num-prefix-input"
                       type="text"
                       value={customPrefix}
                       onChange={(e) => setCustomPrefix(e.target.value)}
@@ -523,12 +540,13 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
                     />
                   </div>
                   <div>
-                    <label className={`block text-[11px] font-semibold mb-1 ${
-                      isLight ? 'text-slate-700' : 'text-slate-400'
+                    <label htmlFor="custom-num-suffix-input" className={`block text-[11px] font-semibold mb-1 ${
+                      isLight ? 'text-slate-700' : 'text-slate-300'
                     }`}>
                       {isId ? 'Akhiran (Suffix):' : 'Suffix:'}
                     </label>
                     <input
+                      id="custom-num-suffix-input"
                       type="text"
                       value={customSuffix}
                       onChange={(e) => setCustomSuffix(e.target.value)}
@@ -543,12 +561,13 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
                 </div>
 
                 <div>
-                  <label className={`block text-[11px] font-semibold mb-1 ${
-                    isLight ? 'text-slate-700' : 'text-slate-400'
+                  <label htmlFor="custom-num-start-input" className={`block text-[11px] font-semibold mb-1 ${
+                    isLight ? 'text-slate-700' : 'text-slate-300'
                   }`}>
                     {isId ? 'Mulai Dari (Start Number):' : 'Start Number:'}
                   </label>
                   <input
+                    id="custom-num-start-input"
                     type="number"
                     min="1"
                     max="1000"
@@ -603,7 +622,7 @@ export const ListStyleMenu: React.FC<ListStyleMenuProps> = ({
                 onClick={handleApplyCustom}
                 className="px-3.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
               >
-                <Check className="w-3.5 h-3.5" />
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{isId ? 'Terapkan Format' : 'Apply Style'}</span>
               </button>
             </div>

@@ -1,6 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Folder, X, AlertCircle } from 'lucide-react';
 import type { Folder as FolderType, AppLanguage } from '../../types';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { getT } from '../../utils/i18n';
 
 interface NewFolderModalProps {
   parentId?: string;
@@ -25,6 +27,11 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
   );
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useFocusTrap<HTMLDivElement>(true, () => {
+    if (!isSaving) onClose();
+  }, { initialFocusRef: titleInputRef, closeOnEscape: !isSaving });
+  const t = getT(language);
 
   const isId = language === 'id';
 
@@ -96,11 +103,17 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 select-none">
-      <div className="w-full max-w-sm rounded-xl bg-[#202b3e] border border-slate-700 shadow-2xl text-slate-100 overflow-hidden">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-folder-modal-title"
+        className="w-full max-w-sm rounded-xl bg-[#202b3e] border border-slate-700 shadow-2xl text-slate-100 overflow-hidden"
+      >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-700/80 bg-[#1a2333]">
           <div className="flex items-center gap-2">
-            <Folder className="w-4 h-4 text-blue-400" />
-            <h3 className="text-xs font-semibold">
+            <Folder className="w-4 h-4 text-blue-400" aria-hidden="true" />
+            <h3 id="new-folder-modal-title" className="text-xs font-semibold">
               {existingFolder
                 ? isId
                   ? 'Ganti Nama Buku Catatan'
@@ -111,42 +124,49 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
             </h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
             disabled={isSaving}
+            aria-label={t.close}
             className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-50"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 space-y-3.5 text-xs">
           {errorMessage && (
-            <div className="p-2.5 rounded bg-red-950/70 border border-red-500/50 text-red-200 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+            <div
+              role="alert"
+              className="p-2.5 rounded bg-red-950/70 border border-red-500/50 text-red-200 text-xs flex items-center gap-2"
+            >
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" aria-hidden="true" />
               <span className="flex-1">{errorMessage}</span>
             </div>
           )}
 
           <div>
-            <label className="block text-slate-300 font-medium mb-1">
+            <label htmlFor="new-folder-title-input" className="block text-slate-300 font-medium mb-1">
               {isId ? 'Nama Buku Catatan:' : 'Notebook Title:'}
             </label>
             <input
+              id="new-folder-title-input"
+              ref={titleInputRef}
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={isId ? 'Contoh: Pekerjaan, Proyek, Jurnal' : 'e.g. Work, Journal, Projects'}
-              autoFocus
               disabled={isSaving}
-              className="w-full bg-slate-900 text-xs text-slate-200 px-3 py-2 rounded border border-slate-700 focus:border-blue-500 focus:outline-none disabled:opacity-60"
+              className="w-full bg-slate-900 text-xs text-slate-200 placeholder:text-slate-400 px-3 py-2 rounded border border-slate-700 focus:border-blue-500 focus:outline-none disabled:opacity-60"
             />
           </div>
 
           <div>
-            <label className="block text-slate-300 font-medium mb-1">
+            <label htmlFor="new-folder-parent-select" className="block text-slate-300 font-medium mb-1">
               {isId ? 'Buku Catatan Induk (Opsional):' : 'Parent Notebook (Optional):'}
             </label>
             <select
+              id="new-folder-parent-select"
               value={selectedParentId}
               onChange={(e) => setSelectedParentId(e.target.value)}
               disabled={isSaving}
@@ -162,7 +182,7 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
                 </option>
               ))}
             </select>
-            <p className="text-[10px] text-slate-500 mt-1">
+            <p className="text-[10px] text-slate-400 mt-1">
               {isId
                 ? 'Pilih buku catatan induk untuk mengelompokkan sebagai sub-folder.'
                 : 'Select a parent notebook to organize as a nested sub-notebook.'}
@@ -185,7 +205,7 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
             >
               {isSaving ? (
                 <>
-                  <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" aria-hidden="true" />
                   <span>{isId ? 'Menyimpan...' : 'Saving...'}</span>
                 </>
               ) : (

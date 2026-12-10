@@ -93,6 +93,13 @@ export const NoteContextMenu: React.FC<NoteContextMenuProps> = ({
     <div
       ref={menuRef}
       role="menu"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          onClose();
+        }
+      }}
       style={{
         position: 'fixed',
         left: `${coords.left}px`,
@@ -262,6 +269,7 @@ export const NoteContextMenu: React.FC<NoteContextMenuProps> = ({
               <div className="relative">
                 <button
                   type="button"
+                  aria-expanded={showFolderSubmenu}
                   onClick={() => setShowFolderSubmenu((prev) => !prev)}
                   className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between transition ${
                     showFolderSubmenu

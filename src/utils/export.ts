@@ -159,16 +159,10 @@ export function exportNoteToHtml(
       font-size: 28px;
       font-weight: 700;
       color: #0f172a;
-      margin: 0;
+      margin: 0 0 24px 0;
+      padding-bottom: 14px;
+      border-bottom: 2px solid #e2e8f0;
       line-height: 1.3;
-    }
-    p { font-size: ${baseFontSize}; }
-    .meta {
-      font-size: 12px;
-      color: #64748b;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 16px;
     }
 
     /* Headings Styling */
@@ -179,7 +173,7 @@ export function exportNoteToHtml(
     h5, h6 { font-size: 14px; font-weight: 600; color: #475569; margin: 14px 0 6px; }
 
     /* Paragraphs & Lists */
-    p { margin: 10px 0; line-height: 1.7; font-size: 15px; }
+    p { margin: 10px 0; line-height: 1.7; font-size: ${baseFontSize}; }
     ul { list-style-type: disc; margin: 12px 0; padding-left: 24px; }
     ol { list-style-type: decimal; margin: 12px 0; padding-left: 24px; }
     li { margin: 4px 0; }
@@ -337,11 +331,6 @@ export function exportNoteToHtml(
   <div class="container">
     <div class="header">
       <h1 class="title" ${isTitleRtl ? 'dir="rtl"' : ''}>${escapeHtml(note.title || 'Catatan Tanpa Judul')}</h1>
-      <div class="meta">
-        <span>📂 <strong>Folder:</strong> ${escapeHtml(folderTitle)}</span>
-        <span>🕒 <strong>Diperbarui:</strong> ${new Date(note.updated_time).toLocaleString()}</span>
-        ${note.tags && note.tags.length > 0 ? `<span>🏷️ <strong>Tag:</strong> #${escapeHtml(note.tags.join(', #'))}</span>` : ''}
-      </div>
     </div>
     <div class="body">
       ${htmlBody}
@@ -364,9 +353,22 @@ export function exportNoteToHtml(
 const DOCX_INLINE_TOKEN_REGEX =
   /(\*\*\*[\s\S]+?\*\*\*|\*\*[\s\S]+?\*\*|\*[\s\S]+?\*|~~[\s\S]+?~~|==[\s\S]+?==|<u>[\s\S]+?<\/u>|<ins>[\s\S]+?<\/ins>|<mark>[\s\S]+?<\/mark>|`[^`\n]+`|\$[^\$\n]+?\$|~[a-zA-Z0-9]+~|\^[a-zA-Z0-9]+\^|\[\^[a-zA-Z0-9_-]+\]|<b>[\s\S]+?<\/b>|<strong>[\s\S]+?<\/strong>|<i>[\s\S]+?<\/i>|<em>[\s\S]+?<\/em>|<s>[\s\S]+?<\/s>|<del>[\s\S]+?<\/del>|\[\[[^\]|]+(?:\|[^\]]+)?\]\]|\[[^\]]+\]\([^\)]+\))/g;
 
-function parseDocxInline(rawText: string, defaultRtl: boolean = false): TextRun[] {
+interface DocxInlineOverrides {
+  bold?: boolean;
+  italics?: boolean;
+  strike?: boolean;
+  color?: string;
+  size?: number;
+}
+
+function parseDocxInline(
+  rawText: string,
+  defaultRtl: boolean = false,
+  overrides?: DocxInlineOverrides
+): TextRun[] {
   if (!rawText) return [];
 
+  const baseSize = overrides?.size ?? 22;
   const emoticonsReplaced = convertEmoticonsAndShortcodes(rawText);
   const parts = emoticonsReplaced.split(DOCX_INLINE_TOKEN_REGEX);
   const runs: TextRun[] = [];
@@ -475,22 +477,35 @@ function parseDocxInline(rawText: string, defaultRtl: boolean = false): TextRun[
     runs.push(
       new TextRun({
         text: content,
-        bold,
-        italics,
-        strike,
+        bold: overrides?.bold ?? bold,
+        italics: overrides?.italics ?? italics,
+        strike: overrides?.strike ?? strike,
         underline,
         highlight,
         superScript,
         subScript,
         font: isCode || isMath ? 'Consolas' : hasRtl ? 'Amiri' : 'Calibri',
-        size: isCode || isMath ? 20 : 22,
-        color: isCode ? '0369A1' : isMath ? '1D4ED8' : isLink ? '2563EB' : '0F172A',
+        size: isCode || isMath ? Math.max(16, baseSize - 2) : baseSize,
+        color: overrides?.color ?? (isCode ? '0369A1' : isMath ? '1D4ED8' : isLink ? '2563EB' : '0F172A'),
         rightToLeft: hasRtl,
       })
     );
   }
 
-  return runs.length > 0 ? runs : [new TextRun({ text: stripHtmlTags(rawText), size: 22 })];
+  return runs.length > 0
+    ? runs
+    : [
+        new TextRun({
+          text: stripHtmlTags(rawText),
+          bold: overrides?.bold,
+          italics: overrides?.italics,
+          strike: overrides?.strike,
+          color: overrides?.color ?? '0F172A',
+          size: baseSize,
+          font: defaultRtl ? 'Amiri' : 'Calibri',
+          rightToLeft: defaultRtl,
+        }),
+      ];
 }
 
 function parseBase64Image(dataUrl: string): { data: Uint8Array; extension: 'png' | 'jpg' | 'gif' | 'bmp' | 'svg' } | null {
@@ -518,7 +533,7 @@ function parseBase64Image(dataUrl: string): { data: Uint8Array; extension: 'png'
   }
 }
 
-function parseMarkdownTableToDocx(tableLines: string[]): Table | null {
+function parseMarkdownTableToDocx(tableLines: string[], baseSize: number = 22): Table | null {
   if (tableLines.length < 2) return null;
 
   const parseRowCells = (line: string): string[] => {
@@ -533,6 +548,7 @@ function parseMarkdownTableToDocx(tableLines: string[]): Table | null {
   const bodyStart = isSeparator ? 2 : 1;
 
   const rows: TableRow[] = [];
+  const cellMargins = { top: 100, bottom: 100, left: 140, right: 140 };
 
   // Header Row
   if (headerCells.length > 0) {
@@ -542,13 +558,12 @@ function parseMarkdownTableToDocx(tableLines: string[]): Table | null {
         children: headerCells.map((cellText) => {
           const isCellRtl = isRTLText(cellText);
           return new TableCell({
+            margins: cellMargins,
             children: [
               new Paragraph({
                 alignment: isCellRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
                 bidirectional: isCellRtl,
-                children: parseDocxInline(cellText, isCellRtl).map((r) => {
-                  return new TextRun({ ...r, bold: true });
-                }),
+                children: parseDocxInline(cellText, isCellRtl, { bold: true, size: Math.max(18, baseSize - 2) }),
               }),
             ],
             shading: { type: ShadingType.CLEAR, fill: 'F1F5F9' },
@@ -576,11 +591,12 @@ function parseMarkdownTableToDocx(tableLines: string[]): Table | null {
         children: bodyCells.map((cellText) => {
           const isCellRtl = isRTLText(cellText);
           return new TableCell({
+            margins: cellMargins,
             children: [
               new Paragraph({
                 alignment: isCellRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
                 bidirectional: isCellRtl,
-                children: parseDocxInline(cellText, isCellRtl),
+                children: parseDocxInline(cellText, isCellRtl, { size: Math.max(18, baseSize - 2) }),
               }),
             ],
             borders: {
@@ -605,21 +621,33 @@ function parseMarkdownTableToDocx(tableLines: string[]): Table | null {
 
 export async function generateDocxBlob(
   note: Note,
-  folderTitle: string = 'Qalam Note',
+  _folderTitle: string = 'Qalam Note',
   options?: ExportDocumentOptions
 ): Promise<Blob> {
   const children: (Paragraph | Table)[] = [];
 
+  const docxFontSizeMap = { small: 20, normal: 22, large: 26, xlarge: 30 };
+  const baseDocxSize = docxFontSizeMap[options?.fontSize || 'normal'];
   const isTitleRtl = isRTLText(note.title);
 
   // 1. Title Paragraph
   children.push(
     new Paragraph({
-      text: note.title || 'Catatan Tanpa Judul',
+      children: [
+        new TextRun({
+          text: note.title || 'Catatan Tanpa Judul',
+          bold: true,
+          size: baseDocxSize + 14,
+          color: '0F172A',
+          font: isTitleRtl ? 'Amiri' : 'Calibri',
+          rightToLeft: isTitleRtl,
+        }),
+      ],
       heading: HeadingLevel.TITLE,
       alignment: isTitleRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
       bidirectional: isTitleRtl,
-      spacing: { after: 180 },
+      border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'E2E8F0' } },
+      spacing: { after: 240 },
     })
   );
 
@@ -661,7 +689,7 @@ export async function generateDocxBlob(
             return new TextRun({
               text: cL,
               font: 'Consolas',
-              size: 20,
+              size: Math.max(16, baseDocxSize - 2),
               color: '0F172A',
               break: idx > 0 ? 1 : undefined,
             });
@@ -675,6 +703,45 @@ export async function generateDocxBlob(
       continue;
     }
 
+    // Standalone Markdown Image (![alt](src))
+    const imageMatch = trimmed.match(/^!\[([^\]]*)\]\(([^\)]+)\)$/);
+    if (imageMatch) {
+      const imgAlt = imageMatch[1].trim();
+      const imgSrc = imageMatch[2].trim();
+      const parsedImg = parseBase64Image(imgSrc);
+      if (parsedImg && parsedImg.extension !== 'svg') {
+        children.push(
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            children: [
+              new ImageRun({
+                data: parsedImg.data,
+                transformation: { width: 460, height: 300 },
+                type: parsedImg.extension,
+              }),
+            ],
+            spacing: { before: 120, after: 120 },
+          })
+        );
+      } else {
+        children.push(
+          new Paragraph({
+            children: [
+              new TextRun({
+                text: `[Gambar: ${imgAlt || 'Lampiran'}]`,
+                italics: true,
+                color: '64748B',
+                size: baseDocxSize,
+              }),
+            ],
+            spacing: { before: 80, after: 80 },
+          })
+        );
+      }
+      lineIdx++;
+      continue;
+    }
+
     // Markdown Tables (| col1 | col2 |)
     if (/^\s*\|.*\|\s*$/.test(rawLine)) {
       const tableLines: string[] = [];
@@ -683,7 +750,7 @@ export async function generateDocxBlob(
         lineIdx++;
       }
 
-      const docxTable = parseMarkdownTableToDocx(tableLines);
+      const docxTable = parseMarkdownTableToDocx(tableLines, baseDocxSize);
       if (docxTable) {
         children.push(docxTable);
         children.push(new Paragraph({ spacing: { after: 120 } }));
@@ -734,8 +801,8 @@ export async function generateDocxBlob(
           alignment: isCalloutRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
           bidirectional: isCalloutRtl,
           children: [
-            new TextRun({ text: `${icon}  ${titleLabel}\n`, bold: true, color, size: 20 }),
-            ...parseDocxInline(fullCalloutText, isCalloutRtl),
+            new TextRun({ text: `${icon}  ${titleLabel}\n`, bold: true, color, size: Math.max(18, baseDocxSize - 2) }),
+            ...parseDocxInline(fullCalloutText, isCalloutRtl, { size: baseDocxSize }),
           ],
           shading: { type: ShadingType.CLEAR, fill },
           border: isCalloutRtl
@@ -762,9 +829,7 @@ export async function generateDocxBlob(
         new Paragraph({
           alignment: isQuoteRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
           bidirectional: isQuoteRtl,
-          children: parseDocxInline(quoteContent, isQuoteRtl).map((r) => {
-            return new TextRun({ ...r, italics: true, color: '475569' });
-          }),
+          children: parseDocxInline(quoteContent, isQuoteRtl, { italics: true, color: '475569', size: baseDocxSize }),
           border: isQuoteRtl
             ? { right: { style: BorderStyle.SINGLE, size: 2, color: '3B82F6' } }
             : { left: { style: BorderStyle.SINGLE, size: 2, color: '3B82F6' } },
@@ -791,10 +856,12 @@ export async function generateDocxBlob(
               text: isDone ? '☑  ' : '☐  ',
               bold: true,
               color: isDone ? '16A34A' : '64748B',
-              size: 22,
+              size: baseDocxSize,
             }),
-            ...parseDocxInline(checkText, isItemRtl).map((r) => {
-              return isDone ? new TextRun({ ...r, strike: true, color: '94A3B8' }) : r;
+            ...parseDocxInline(checkText, isItemRtl, {
+              strike: isDone ? true : undefined,
+              color: isDone ? '94A3B8' : undefined,
+              size: baseDocxSize,
             }),
           ],
           indent: isItemRtl ? { right: 360 } : { left: 360 },
@@ -826,12 +893,21 @@ export async function generateDocxBlob(
             ? HeadingLevel.HEADING_5
             : HeadingLevel.HEADING_6;
 
+        const headingSize =
+          level === 1
+            ? baseDocxSize + 10
+            : level === 2
+            ? baseDocxSize + 6
+            : level === 3
+            ? baseDocxSize + 4
+            : baseDocxSize + 2;
+
         children.push(
           new Paragraph({
             heading: headingEnum,
             alignment: isHeadRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
             bidirectional: isHeadRtl,
-            children: parseDocxInline(hText, isHeadRtl),
+            children: parseDocxInline(hText, isHeadRtl, { bold: true, size: headingSize, color: '0F172A' }),
             spacing: { before: 200, after: 80 },
           })
         );
@@ -850,7 +926,7 @@ export async function generateDocxBlob(
             new TextRun({
               text: `\\( ${formula} \\)`,
               font: 'Consolas',
-              size: 22,
+              size: baseDocxSize,
               color: '1E3A8A',
             }),
           ],
@@ -882,9 +958,9 @@ export async function generateDocxBlob(
               text: `${numLabel}.  `,
               bold: true,
               color: '2563EB',
-              size: 22,
+              size: baseDocxSize,
             }),
-            ...parseDocxInline(itemText, isItemRtl),
+            ...parseDocxInline(itemText, isItemRtl, { size: baseDocxSize }),
           ],
           indent: isItemRtl ? { right: 360 } : { left: 360 },
           spacing: { after: 60 },
@@ -908,9 +984,9 @@ export async function generateDocxBlob(
               text: '•  ',
               bold: true,
               color: '2563EB',
-              size: 22,
+              size: baseDocxSize,
             }),
-            ...parseDocxInline(itemText, isItemRtl),
+            ...parseDocxInline(itemText, isItemRtl, { size: baseDocxSize }),
           ],
           indent: isItemRtl ? { right: 360 } : { left: 360 },
           spacing: { after: 60 },
@@ -924,14 +1000,8 @@ export async function generateDocxBlob(
     if (trimmed === '---' || trimmed === '***' || trimmed === '___') {
       children.push(
         new Paragraph({
-          children: [
-            new TextRun({
-              text: '________________________________________________',
-              color: 'CBD5E1',
-            }),
-          ],
-          alignment: AlignmentType.CENTER,
-          spacing: { before: 100, after: 100 },
+          border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'CBD5E1' } },
+          spacing: { before: 120, after: 120 },
         })
       );
       lineIdx++;
@@ -944,8 +1014,8 @@ export async function generateDocxBlob(
       new Paragraph({
         alignment: isParaRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
         bidirectional: isParaRtl,
-        children: parseDocxInline(trimmed, isParaRtl),
-        spacing: { after: 100 },
+        children: parseDocxInline(trimmed, isParaRtl, { size: baseDocxSize }),
+        spacing: { after: 100, line: 276 },
       })
     );
     lineIdx++;
@@ -985,6 +1055,7 @@ export async function generateDocxBlob(
         properties: {
           page: {
             size: { width: pageWidth, height: pageHeight },
+            margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 },
           },
         },
         children,
@@ -1214,14 +1285,27 @@ function findBestCanvasSplitRow(canvas: HTMLCanvasElement, minY: number, maxY: n
  */
 async function renderHtmlNoteToPdf(
   note: Note,
-  folderTitle: string = 'Qalam Note',
+  _folderTitle: string = 'Qalam Note',
   options?: ExportDocumentOptions
 ): Promise<Blob> {
-  const isLandscape = options?.orientation === 'landscape';
+  const pdfDims: Record<string, [number, number]> = {
+    a4: [210, 297],
+    letter: [215.9, 279.4],
+    legal: [215.9, 355.6],
+    a5: [148.5, 210],
+  };
+  const sizeKey = options?.pageSize || 'a4';
+  const orientation = options?.orientation || 'portrait';
+  const [dimW, dimH] = pdfDims[sizeKey] || pdfDims.a4;
+  const pageWidthMm = orientation === 'landscape' ? dimH : dimW;
+  const pageHeightMm = orientation === 'landscape' ? dimW : dimH;
+
   const fontSizeMap = { small: '12px', normal: '14px', large: '17px', xlarge: '21px' };
   const baseFontSize = fontSizeMap[options?.fontSize || 'normal'];
-  const widthPx = isLandscape ? '1123px' : '794px';
-  const minHeightPx = isLandscape ? '794px' : '1123px';
+  const numericWidthPx = Math.round((pageWidthMm * 96) / 25.4);
+  const numericMinHeightPx = Math.round((pageHeightMm * 96) / 25.4);
+  const widthPx = `${numericWidthPx}px`;
+  const minHeightPx = `${numericMinHeightPx}px`;
 
   const container = document.createElement('div');
   container.id = 'qalam-pdf-render-container';
@@ -1331,9 +1415,6 @@ async function renderHtmlNoteToPdf(
     <div class="qalam-pdf-body">
       ${rawHtmlBody}
     </div>
-    <div class="qalam-pdf-footer" style="margin-top: 36px; padding-top: 14px; border-top: 1px solid #e2e8f0; font-size: 11px; color: #94a3b8; text-align: center;">
-      Diterbitkan dari <a href="https://qalam-note.aiprojek01.my.id/" style="color: #2563eb; text-decoration: underline; font-weight: 600;">Qalam Note</a>
-    </div>
   `;
 
   document.body.appendChild(container);
@@ -1434,8 +1515,8 @@ async function renderHtmlNoteToPdf(
           backgroundColor: '#ffffff',
           x: 0,
           y: 0,
-          width: 794,
-          height: container.scrollHeight || 1123,
+          width: numericWidthPx,
+          height: container.scrollHeight || numericMinHeightPx,
           scrollX: 0,
           scrollY: 0,
         });
@@ -1448,13 +1529,11 @@ async function renderHtmlNoteToPdf(
       throw new Error('Canvas rendering produced zero size or blank content');
     }
 
-    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-    const pageWidthMm = 210;
-    const pageHeightMm = 297;
+    const doc = new jsPDF({ orientation, unit: 'mm', format: [pageWidthMm, pageHeightMm] });
     const marginMm = 12;
-    const contentWidthMm = pageWidthMm - marginMm * 2; // 186mm
+    const contentWidthMm = pageWidthMm - marginMm * 2;
     const footerReservedMm = 14;
-    const maxContentHeightMm = pageHeightMm - marginMm * 2 - footerReservedMm; // 259mm
+    const maxContentHeightMm = pageHeightMm - marginMm * 2 - footerReservedMm;
 
     const pageCanvasHeight = Math.max(200, Math.floor((canvas.width * maxContentHeightMm) / contentWidthMm));
 
@@ -1508,14 +1587,22 @@ async function renderHtmlNoteToPdf(
       const renderHeightMm = (sliceH * contentWidthMm) / canvas.width;
       doc.addImage(sliceDataUrl, 'JPEG', marginMm, marginMm, contentWidthMm, renderHeightMm);
 
-      // Document footer line & page number
+      // Document footer line, clickable credit link & page number
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
-      doc.setTextColor(148, 163, 184);
       doc.setDrawColor(241, 245, 249);
       doc.setLineWidth(0.3);
       doc.line(marginMm, pageHeightMm - 12, pageWidthMm - marginMm, pageHeightMm - 12);
-      doc.text('Diterbitkan dari Qalam Note', marginMm, pageHeightMm - 7);
+
+      const prefixText = 'Diterbitkan dari Qalam Note • ';
+      const appUrl = 'https://qalam-note.aiprojek01.my.id/';
+      doc.setTextColor(148, 163, 184);
+      doc.text(prefixText, marginMm, pageHeightMm - 7);
+      const prefixWidth = doc.getTextWidth(prefixText);
+      doc.setTextColor(37, 99, 235);
+      doc.textWithLink(appUrl, marginMm + prefixWidth, pageHeightMm - 7, { url: appUrl });
+
+      doc.setTextColor(148, 163, 184);
       doc.text(`Halaman ${i + 1} dari ${totalPages}`, pageWidthMm - marginMm, pageHeightMm - 7, { align: 'right' });
     }
 
@@ -1560,53 +1647,37 @@ function generateVectorNotePdfBlob(note: Note, folderTitle: string = 'Qalam Note
   };
 
   // Header Title
+  const vecFontSizeMap = { small: 8.5, normal: 9.5, large: 11.5, xlarge: 13.5 };
+  const bodyFontSizePt = vecFontSizeMap[fontSizeOpt] || 9.5;
   const cleanTitle = cleanMarkdownText(note.title || 'Catatan Tanpa Judul');
   const isTitleRtl = isBlockRTL(cleanTitle);
-  const dateStr = new Date(note.updated_time || Date.now()).toLocaleDateString('id-ID');
-  const metaInfo = `Folder: ${folderTitle}   |   Diperbarui: ${dateStr}${
-    note.tags && note.tags.length > 0 ? `   |   Tag: #${note.tags.join(', #')}` : ''
-  }`;
 
   if (isTitleRtl) {
     const titleSnap = renderArabicTextToDataUrl(cleanTitle, 30);
     if (titleSnap) {
-      ensureSpace(titleSnap.heightMm + 10);
+      ensureSpace(titleSnap.heightMm + 8);
       const drawWidth = Math.min(contentWidth, titleSnap.widthMm);
       const drawX = margin + contentWidth - drawWidth;
       doc.addImage(titleSnap.dataUrl, 'PNG', drawX, currentY, drawWidth, titleSnap.heightMm);
       currentY += titleSnap.heightMm + 3;
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.4);
+      doc.line(margin, currentY, margin + contentWidth, currentY);
+      currentY += 5;
     }
-    autoTable(doc, {
-      startY: currentY,
-      margin: { left: margin, right: margin, bottom: 18 },
-      tableWidth: contentWidth,
-      body: [
-        [{ content: metaInfo, styles: { fontStyle: 'normal', fontSize: 8.5, textColor: [100, 116, 139] } }],
-      ],
-      theme: 'plain',
-      didDrawCell: () => {
-        doc.setDrawColor(226, 232, 240);
-        doc.setLineWidth(0.4);
-        doc.line(margin, currentY + 6, margin + contentWidth, currentY + 6);
-      },
-    });
-    currentY = (doc as any).lastAutoTable.finalY + 6;
   } else {
     autoTable(doc, {
       startY: currentY,
       margin: { left: margin, right: margin, bottom: 18 },
       tableWidth: contentWidth,
       body: [
-        [{ content: cleanTitle, styles: { fontStyle: 'bold', fontSize: 16.5, textColor: [15, 23, 42] } }],
-        [{ content: metaInfo, styles: { fontStyle: 'normal', fontSize: 8.5, textColor: [100, 116, 139] } }],
+        [{ content: cleanTitle, styles: { fontStyle: 'bold', fontSize: bodyFontSizePt + 7, textColor: [15, 23, 42] } }],
       ],
       theme: 'plain',
       didDrawCell: (data) => {
-        if (data.row.index === 1) {
-          doc.setDrawColor(226, 232, 240);
-          doc.setLineWidth(0.4);
-          doc.line(margin, data.cell.y + data.cell.height + 1, margin + contentWidth, data.cell.y + data.cell.height + 1);
-        }
+        doc.setDrawColor(226, 232, 240);
+        doc.setLineWidth(0.4);
+        doc.line(margin, data.cell.y + data.cell.height + 1, margin + contentWidth, data.cell.y + data.cell.height + 1);
       },
     });
     currentY = (doc as any).lastAutoTable.finalY + 6;
@@ -1948,7 +2019,7 @@ function generateVectorNotePdfBlob(note: Note, folderTitle: string = 'Qalam Note
       tableWidth: contentWidth,
       body: [[{
         content: paraText,
-        styles: { fontSize: 9.5, textColor: [30, 41, 59], cellPadding: { top: 1, bottom: 1, left: 0, right: 0 }, overflow: 'linebreak' },
+        styles: { fontSize: bodyFontSizePt, textColor: [30, 41, 59], cellPadding: { top: 1, bottom: 1, left: 0, right: 0 }, overflow: 'linebreak' },
       }]],
       theme: 'plain',
     });
@@ -1962,11 +2033,19 @@ function generateVectorNotePdfBlob(note: Note, folderTitle: string = 'Qalam Note
     doc.setPage(p);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
-    doc.setTextColor(148, 163, 184);
     doc.setDrawColor(241, 245, 249);
     doc.setLineWidth(0.3);
     doc.line(margin, pageHeight - 12, margin + contentWidth, pageHeight - 12);
-    doc.text('Diterbitkan dari Qalam Note • https://qalam-note.aiprojek01.my.id/', margin, pageHeight - 7);
+
+    const prefixText = 'Diterbitkan dari Qalam Note • ';
+    const appUrl = 'https://qalam-note.aiprojek01.my.id/';
+    doc.setTextColor(148, 163, 184);
+    doc.text(prefixText, margin, pageHeight - 7);
+    const prefixWidth = doc.getTextWidth(prefixText);
+    doc.setTextColor(37, 99, 235);
+    doc.textWithLink(appUrl, margin + prefixWidth, pageHeight - 7, { url: appUrl });
+
+    doc.setTextColor(148, 163, 184);
     doc.text(`Halaman ${p} dari ${totalPages}`, margin + contentWidth, pageHeight - 7, { align: 'right' });
   }
 
@@ -2206,7 +2285,6 @@ export async function exportFolderToZip(
 </head>
 <body>
   <h1 ${isBlockRTL(note.title) ? 'dir="rtl"' : ''}>${escapeHtml(note.title || 'Catatan Tanpa Judul')}</h1>
-  <p style="font-size: 12px; color: #64748b;">Folder: ${escapeHtml(folderTitle)} | Diperbarui: ${new Date(note.updated_time).toLocaleString()}</p>
   <div>${htmlBody}</div>
   <div class="footer">
     Diterbitkan dari <a href="https://qalam-note.aiprojek01.my.id/" target="_blank" rel="noopener noreferrer">Qalam Note</a>

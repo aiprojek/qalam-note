@@ -86,6 +86,7 @@ import {
   exportNoteToHtml,
   exportNoteToPrint,
   exportFolderToZip,
+  type ExportDocumentOptions,
 } from './utils/export';
 import { ExportNoteModal } from './components/Modals/ExportNoteModal';
 import { ExportFolderModal } from './components/Modals/ExportFolderModal';
@@ -3772,22 +3773,18 @@ export default function App() {
         folderTitle={folders.find((f) => f.id === exportNoteModalTarget?.folder_id)?.title || 'Qalam Note'}
         language={settings.language}
         theme={settings.theme}
-        onExportPdfDirect={(note: Note) => {
-          const folder = folders.find((f) => f.id === note.folder_id);
-          return exportNoteToPdfDirect(note, folder?.title || 'Qalam Note');
+        onExportPdfDirect={(note: Note, folderTitle: string, options: ExportDocumentOptions) => {
+          return exportNoteToPdfDirect(note, folderTitle, options);
         }}
-        onExportDocx={(note: Note) => {
-          const folder = folders.find((f) => f.id === note.folder_id);
-          return exportNoteToDocx(note, folder?.title || 'Qalam Note');
+        onExportDocx={(note: Note, folderTitle: string, options: ExportDocumentOptions) => {
+          return exportNoteToDocx(note, folderTitle, options);
         }}
         onExportMarkdown={(note: Note) => exportNoteToMarkdown(note)}
-        onExportHtml={(note: Note) => {
-          const folder = folders.find((f) => f.id === note.folder_id);
-          exportNoteToHtml(note, folder?.title || 'Qalam Note');
+        onExportHtml={(note: Note, folderTitle: string, options: ExportDocumentOptions) => {
+          exportNoteToHtml(note, folderTitle, options);
         }}
-        onExportPrint={(note: Note) => {
-          const folder = folders.find((f) => f.id === note.folder_id);
-          exportNoteToPrint(note, folder?.title || 'Qalam Note');
+        onExportPrint={(note: Note, folderTitle: string, options: ExportDocumentOptions) => {
+          exportNoteToPrint(note, folderTitle, options);
         }}
       />
 

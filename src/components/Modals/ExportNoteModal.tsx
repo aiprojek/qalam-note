@@ -11,8 +11,12 @@ import {
   File,
   AlertCircle,
   Lock,
+  SlidersHorizontal,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import type { Note, AppLanguage } from '../../types';
+import type { ExportDocumentOptions } from '../../utils/export';
 import { isVaultUnlocked } from '../../services/crypto';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { getT } from '../../utils/i18n';
@@ -24,11 +28,11 @@ interface ExportNoteModalProps {
   folderTitle?: string;
   language?: AppLanguage;
   theme?: string;
-  onExportPdfDirect: (note: Note) => Promise<void> | void;
-  onExportDocx: (note: Note) => Promise<void> | void;
+  onExportPdfDirect: (note: Note, folderTitle: string, options: ExportDocumentOptions) => Promise<void> | void;
+  onExportDocx: (note: Note, folderTitle: string, options: ExportDocumentOptions) => Promise<void> | void;
   onExportMarkdown: (note: Note) => void;
-  onExportHtml: (note: Note) => void;
-  onExportPrint: (note: Note) => void;
+  onExportHtml: (note: Note, folderTitle: string, options: ExportDocumentOptions) => void;
+  onExportPrint: (note: Note, folderTitle: string, options: ExportDocumentOptions) => void;
 }
 
 export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
@@ -53,12 +57,20 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
 
   const [loadingFormat, setLoadingFormat] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Advanced Export Options state
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [pageSize, setPageSize] = useState<'a4' | 'letter' | 'legal' | 'a5'>('a4');
+  const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('portrait');
+  const [fontSize, setFontSize] = useState<'small' | 'normal' | 'large' | 'xlarge'>('normal');
+
   const t = getT(language);
   const modalRef = useFocusTrap<HTMLDivElement>(Boolean(isOpen && note), onClose);
 
   if (!isOpen || !note) return null;
 
   const isLocked = Boolean(note.is_encrypted && !isVaultUnlocked());
+  const exportOpts: ExportDocumentOptions = { pageSize, orientation, fontSize };
 
   const handleAction = async (format: string, action: () => Promise<void> | void) => {
     if (isLocked) return;
@@ -90,7 +102,7 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
         : 'Download formatted PDF directly without opening print dialog',
       icon: FileText,
       iconColor: 'text-rose-500 bg-rose-50 dark:bg-rose-500/10',
-      action: () => handleAction('pdf', () => onExportPdfDirect(note)),
+      action: () => handleAction('pdf', () => onExportPdfDirect(note, folderTitle, exportOpts)),
     },
     {
       id: 'docx',
@@ -102,7 +114,7 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
         : 'Standard Office Word (.docx) with headings, lists, and formatted text',
       icon: File,
       iconColor: 'text-blue-500 bg-blue-50 dark:bg-blue-500/10',
-      action: () => handleAction('docx', () => onExportDocx(note)),
+      action: () => handleAction('docx', () => onExportDocx(note, folderTitle, exportOpts)),
     },
     {
       id: 'markdown',
@@ -126,7 +138,7 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
         : 'Self-contained HTML file with embedded styling playable in any browser',
       icon: Globe,
       iconColor: 'text-purple-500 bg-purple-50 dark:bg-purple-500/10',
-      action: () => handleAction('html', () => onExportHtml(note)),
+      action: () => handleAction('html', () => onExportHtml(note, folderTitle, exportOpts)),
     },
     {
       id: 'print',
@@ -138,7 +150,7 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
         : 'Open browser print window to physically print or save via printer driver',
       icon: Printer,
       iconColor: 'text-amber-500 bg-amber-50 dark:bg-amber-500/10',
-      action: () => handleAction('print', () => onExportPrint(note)),
+      action: () => handleAction('print', () => onExportPrint(note, folderTitle, exportOpts)),
     },
   ];
 
@@ -188,12 +200,6 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
           </button>
         </div>
 
-        {/* Note quick info */}
-        <div className={`px-5 py-2.5 border-b text-xs flex items-center justify-between ${isLight ? 'bg-slate-50 border-slate-300 text-slate-700 font-medium' : 'bg-slate-800/40 border-slate-700/60 text-slate-400'}`}>
-          <span>📂 <strong>Folder:</strong> {folderTitle}</span>
-          <span>🕒 {new Date(note.updated_time).toLocaleDateString()}</span>
-        </div>
-
         {/* Locked E2EE Vault Notice Banner */}
         {isLocked && (
           <div className="mx-4 mt-3 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs flex items-start gap-2.5 animate-in fade-in duration-150">
@@ -228,6 +234,88 @@ export const ExportNoteModal: React.FC<ExportNoteModalProps> = ({
             </button>
           </div>
         )}
+
+        {/* Advanced Export Options Toggle & Panel */}
+        <div className={`mx-4 mt-3 rounded-xl border transition ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-800/40 border-slate-700/60'}`}>
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            aria-expanded={showAdvanced}
+            className={`w-full px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between transition rounded-xl ${
+              isLight ? 'text-slate-700 hover:bg-slate-100' : 'text-slate-300 hover:bg-slate-800/80'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-blue-500" aria-hidden="true" />
+              <span>{isId ? 'Opsi Lanjutan Dokumen (Ukuran, Orientasi, Font)' : 'Advanced Options (Size, Orientation, Font)'}</span>
+            </span>
+            {showAdvanced ? <ChevronUp className="w-4 h-4 text-slate-400" aria-hidden="true" /> : <ChevronDown className="w-4 h-4 text-slate-400" aria-hidden="true" />}
+          </button>
+
+          {showAdvanced && (
+            <div className={`px-4 pb-3.5 pt-1 border-t space-y-3 text-xs ${isLight ? 'border-slate-200' : 'border-slate-700/60'}`}>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                {/* Paper Size */}
+                <div>
+                  <label htmlFor="export-page-size" className={`block text-[11px] font-medium mb-1 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                    {isId ? 'Ukuran Kertas' : 'Paper Size'}
+                  </label>
+                  <select
+                    id="export-page-size"
+                    value={pageSize}
+                    onChange={(e) => setPageSize(e.target.value as any)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg border text-xs outline-none transition ${
+                      isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-slate-900 border-slate-700 text-slate-100'
+                    }`}
+                  >
+                    <option value="a4">A4 (Standar)</option>
+                    <option value="letter">Letter</option>
+                    <option value="legal">Legal</option>
+                    <option value="a5">A5</option>
+                  </select>
+                </div>
+
+                {/* Paper Orientation */}
+                <div>
+                  <label htmlFor="export-orientation" className={`block text-[11px] font-medium mb-1 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                    {isId ? 'Orientasi' : 'Orientation'}
+                  </label>
+                  <select
+                    id="export-orientation"
+                    value={orientation}
+                    onChange={(e) => setOrientation(e.target.value as any)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg border text-xs outline-none transition ${
+                      isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-slate-900 border-slate-700 text-slate-100'
+                    }`}
+                  >
+                    <option value="portrait">{isId ? 'Potret (Vertical)' : 'Portrait'}</option>
+                    <option value="landscape">{isId ? 'Lanskap (Horizontal)' : 'Landscape'}</option>
+                  </select>
+                </div>
+
+                {/* Font Size */}
+                <div>
+                  <label htmlFor="export-font-size" className={`block text-[11px] font-medium mb-1 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                    {isId ? 'Ukuran Font' : 'Font Size'}
+                  </label>
+                  <select
+                    id="export-font-size"
+                    value={fontSize}
+                    onChange={(e) => setFontSize(e.target.value as any)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg border text-xs outline-none transition ${
+                      isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-slate-900 border-slate-700 text-slate-100'
+                    }`}
+                  >
+                    <option value="small">{isId ? 'Kecil (11px)' : 'Small'}</option>
+                    <option value="normal">{isId ? 'Normal (14px)' : 'Normal'}</option>
+                    <option value="large">{isId ? 'Besar (18px)' : 'Large'}</option>
+                    <option value="xlarge">{isId ? 'Ekstra Besar (22px)' : 'Extra Large'}</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Export Options List */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-2.5 flex-1">

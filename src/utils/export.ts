@@ -24,6 +24,12 @@ import * as htmlToImage from 'html-to-image';
 import { isRTLText, getNoteDirection, isBlockRTL } from './rtl';
 import { generateObsidianMarkdown } from './vaultBackup';
 
+export interface ExportDocumentOptions {
+  pageSize?: 'a4' | 'letter' | 'legal' | 'a5';
+  orientation?: 'portrait' | 'landscape';
+  fontSize?: 'small' | 'normal' | 'large' | 'xlarge';
+}
+
 
 /**
  * Clean filename helper
@@ -103,12 +109,21 @@ export function exportNoteToMarkdown(note: Note): void {
  * Downloads a note as a clean standalone HTML (.html) file
  * with full Tailwind CSS engine and complete offline embedded stylesheet.
  */
-export function exportNoteToHtml(note: Note, folderTitle: string = 'Qalam Note'): void {
+export function exportNoteToHtml(
+  note: Note,
+  folderTitle: string = 'Qalam Note',
+  options?: ExportDocumentOptions
+): void {
   if (!note) return;
   const fileName = `${sanitizeFileName(note.title, 'catatan')}.html`;
   const noteDirection = getNoteDirection(note);
   const isTitleRtl = isBlockRTL(note.title);
   const htmlBody = markdownToHtml(note.body || '', { theme: 'light', direction: noteDirection });
+
+  const pageSize = options?.pageSize || 'a4';
+  const orientation = options?.orientation || 'portrait';
+  const fontSizeMap = { small: '12px', normal: '15px', large: '18px', xlarge: '22px' };
+  const baseFontSize = fontSizeMap[options?.fontSize || 'normal'];
 
   const fullHtml = `<!DOCTYPE html>
 <html lang="id">
@@ -121,12 +136,13 @@ export function exportNoteToHtml(note: Note, folderTitle: string = 'Qalam Note')
   <!-- KaTeX Math Engine Stylesheet -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" crossorigin="anonymous" />
   <style>
-    /* Global Reset & Typography */
+    @page { size: ${pageSize} ${orientation}; margin: 20mm; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Amiri", "Scheherazade New", "Noto Naskh Arabic", "Traditional Arabic", Tahoma, "Segoe UI", Arial, sans-serif;
       color: #0f172a;
       background: #f8fafc;
       line-height: 1.7;
+      font-size: ${baseFontSize};
       padding: 40px 20px;
       margin: 0;
     }
@@ -139,18 +155,14 @@ export function exportNoteToHtml(note: Note, folderTitle: string = 'Qalam Note')
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
       border: 1px solid #e2e8f0;
     }
-    .header {
-      border-bottom: 2px solid #e2e8f0;
-      padding-bottom: 16px;
-      margin-bottom: 28px;
-    }
     h1.title {
       font-size: 28px;
       font-weight: 700;
       color: #0f172a;
-      margin: 0 0 8px 0;
+      margin: 0;
       line-height: 1.3;
     }
+    p { font-size: ${baseFontSize}; }
     .meta {
       font-size: 12px;
       color: #64748b;
@@ -591,7 +603,11 @@ function parseMarkdownTableToDocx(tableLines: string[]): Table | null {
   });
 }
 
-export async function generateDocxBlob(note: Note, folderTitle: string = 'Qalam Note'): Promise<Blob> {
+export async function generateDocxBlob(
+  note: Note,
+  folderTitle: string = 'Qalam Note',
+  options?: ExportDocumentOptions
+): Promise<Blob> {
   const children: (Paragraph | Table)[] = [];
 
   const isTitleRtl = isRTLText(note.title);
@@ -603,30 +619,11 @@ export async function generateDocxBlob(note: Note, folderTitle: string = 'Qalam 
       heading: HeadingLevel.TITLE,
       alignment: isTitleRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
       bidirectional: isTitleRtl,
-      spacing: { after: 120 },
+      spacing: { after: 180 },
     })
   );
 
-  // 2. Metadata Paragraph
-  const dateStr = new Date(note.updated_time || Date.now()).toLocaleString('id-ID');
-  const metaText = `Folder: ${folderTitle}   |   Diperbarui: ${dateStr}${
-    note.tags && note.tags.length > 0 ? `   |   Tag: #${note.tags.join(', #')}` : ''
-  }`;
-  children.push(
-    new Paragraph({
-      children: [
-        new TextRun({
-          text: metaText,
-          italics: true,
-          color: '64748B',
-          size: 18,
-        }),
-      ],
-      spacing: { after: 240 },
-    })
-  );
-
-  // 3. Process Note Body: convert HTML to clean markdown if HTML tags are present
+  // 2. Process Note Body: convert HTML to clean markdown if HTML tags are present
   let rawBody = (note.body || '').trim();
   if (!rawBody && note.body_html) {
     rawBody = htmlToMarkdown(note.body_html);
@@ -831,11 +828,11 @@ export async function generateDocxBlob(note: Note, folderTitle: string = 'Qalam 
 
         children.push(
           new Paragraph({
-            text: hText,
             heading: headingEnum,
             alignment: isHeadRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
             bidirectional: isHeadRtl,
-            spacing: { before: 180, after: 70 },
+            children: parseDocxInline(hText, isHeadRtl),
+            spacing: { before: 200, after: 80 },
           })
         );
         lineIdx++;
@@ -941,93 +938,6 @@ export async function generateDocxBlob(note: Note, folderTitle: string = 'Qalam 
       continue;
     }
 
-    // Image handling (![alt](url))
-    const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^\)]+)\)$/);
-    if (imgMatch) {
-      const alt = imgMatch[1];
-      const src = imgMatch[2];
-      const base64Img = parseBase64Image(src);
-
-      if (base64Img) {
-        children.push(
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            children: [
-              new ImageRun({
-                data: base64Img.data,
-                transformation: { width: 480, height: 270 },
-                type: base64Img.extension === 'svg' ? 'png' : base64Img.extension,
-              }),
-            ],
-            spacing: { before: 120, after: 120 },
-          })
-        );
-      } else if (src.startsWith('http://') || src.startsWith('https://')) {
-        let embedded = false;
-        try {
-          const res = await fetch(src);
-          if (res.ok) {
-            const buf = await res.arrayBuffer();
-            const bytes = new Uint8Array(buf);
-            let ext: 'png' | 'jpg' | 'gif' | 'bmp' = 'png';
-            const lowerSrc = src.toLowerCase();
-            if (lowerSrc.includes('.jpg') || lowerSrc.includes('.jpeg')) ext = 'jpg';
-            else if (lowerSrc.includes('.gif')) ext = 'gif';
-            else if (lowerSrc.includes('.bmp')) ext = 'bmp';
-
-            children.push(
-              new Paragraph({
-                alignment: AlignmentType.CENTER,
-                children: [
-                  new ImageRun({
-                    data: bytes,
-                    transformation: { width: 480, height: 270 },
-                    type: ext,
-                  }),
-                ],
-                spacing: { before: 120, after: 120 },
-              })
-            );
-            embedded = true;
-          }
-        } catch {}
-
-        if (!embedded) {
-          children.push(
-            new Paragraph({
-              alignment: AlignmentType.CENTER,
-              children: [
-                new TextRun({
-                  text: `🖼️ [Gambar: ${alt || 'Ilustrasi / Foto'}]`,
-                  italics: true,
-                  color: '64748B',
-                  size: 20,
-                }),
-              ],
-              spacing: { before: 80, after: 80 },
-            })
-          );
-        }
-      } else {
-        children.push(
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            children: [
-              new TextRun({
-                text: `🖼️ [Gambar: ${alt || 'Ilustrasi / Foto'}]`,
-                italics: true,
-                color: '64748B',
-                size: 20,
-              }),
-            ],
-            spacing: { before: 80, after: 80 },
-          })
-        );
-      }
-      lineIdx++;
-      continue;
-    }
-
     // Standard Paragraph with inline formatting and RTL detection
     const isParaRtl = isRTLText(trimmed);
     children.push(
@@ -1035,13 +945,13 @@ export async function generateDocxBlob(note: Note, folderTitle: string = 'Qalam 
         alignment: isParaRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
         bidirectional: isParaRtl,
         children: parseDocxInline(trimmed, isParaRtl),
-        spacing: { after: 90 },
+        spacing: { after: 100 },
       })
     );
     lineIdx++;
   }
 
-  // 4. Footer Paragraph
+  // 3. Footer Paragraph
   children.push(
     new Paragraph({
       alignment: AlignmentType.CENTER,
@@ -1057,10 +967,26 @@ export async function generateDocxBlob(note: Note, folderTitle: string = 'Qalam 
     })
   );
 
+  const pageSizeMap = {
+    a4: { width: 11906, height: 16838 },
+    letter: { width: 12240, height: 15840 },
+    legal: { width: 12240, height: 20160 },
+    a5: { width: 8391, height: 11906 },
+  };
+  const sizeKey = options?.pageSize || 'a4';
+  const baseDim = pageSizeMap[sizeKey] || pageSizeMap.a4;
+  const isLandscape = options?.orientation === 'landscape';
+  const pageWidth = isLandscape ? baseDim.height : baseDim.width;
+  const pageHeight = isLandscape ? baseDim.width : baseDim.height;
+
   const doc = new Document({
     sections: [
       {
-        properties: {},
+        properties: {
+          page: {
+            size: { width: pageWidth, height: pageHeight },
+          },
+        },
         children,
       },
     ],
@@ -1069,12 +995,18 @@ export async function generateDocxBlob(note: Note, folderTitle: string = 'Qalam 
   return await Packer.toBlob(doc);
 }
 
-export async function exportNoteToDocx(note: Note, folderTitle: string = 'Qalam Note'): Promise<void> {
+export async function exportNoteToDocx(
+  note: Note,
+  folderTitle: string = 'Qalam Note',
+  options?: ExportDocumentOptions
+): Promise<void> {
   if (!note) return;
   const fileName = `${sanitizeFileName(note.title, 'catatan')}.docx`;
-  const blob = await generateDocxBlob(note, folderTitle);
+  const blob = await generateDocxBlob(note, folderTitle, options);
   downloadBlob(blob, fileName);
 }
+
+
 
 // -------------------------------------------------------------
 // PDF EXPORT ENGINE (Items 1 & 2: Full Arabic & HTML Components)
@@ -1280,16 +1212,26 @@ function findBestCanvasSplitRow(canvas: HTMLCanvasElement, minY: number, maxY: n
  * avoiding canvas tainting and ensuring 100% accurate rendering of Arabic text,
  * KaTeX math formulas, callouts, tables, checklists, images, and embedded HTML components.
  */
-async function renderHtmlNoteToPdf(note: Note, folderTitle: string = 'Qalam Note'): Promise<Blob> {
+async function renderHtmlNoteToPdf(
+  note: Note,
+  folderTitle: string = 'Qalam Note',
+  options?: ExportDocumentOptions
+): Promise<Blob> {
+  const isLandscape = options?.orientation === 'landscape';
+  const fontSizeMap = { small: '12px', normal: '14px', large: '17px', xlarge: '21px' };
+  const baseFontSize = fontSizeMap[options?.fontSize || 'normal'];
+  const widthPx = isLandscape ? '1123px' : '794px';
+  const minHeightPx = isLandscape ? '794px' : '1123px';
+
   const container = document.createElement('div');
   container.id = 'qalam-pdf-render-container';
   container.style.position = 'fixed';
   container.style.top = '0';
   container.style.left = '0';
   container.style.zIndex = '-99999';
-  container.style.width = '794px'; // standard A4 at 96 DPI
-  container.style.maxWidth = '794px';
-  container.style.minHeight = '1123px';
+  container.style.width = widthPx;
+  container.style.maxWidth = widthPx;
+  container.style.minHeight = minHeightPx;
   container.style.boxSizing = 'border-box';
   container.style.padding = '40px 48px';
   container.style.background = '#ffffff';
@@ -1297,7 +1239,7 @@ async function renderHtmlNoteToPdf(note: Note, folderTitle: string = 'Qalam Note
   container.style.fontFamily =
     '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Amiri", "Scheherazade New", "Noto Naskh Arabic", "Traditional Arabic", Tahoma, Arial, sans-serif';
   container.style.lineHeight = '1.65';
-  container.style.fontSize = '14px';
+  container.style.fontSize = baseFontSize;
   container.style.pointerEvents = 'none';
   container.style.opacity = '1';
   container.style.visibility = 'visible';
@@ -1307,14 +1249,6 @@ async function renderHtmlNoteToPdf(note: Note, folderTitle: string = 'Qalam Note
   const isTitleRtl = isBlockRTL(note.title);
   const cleanTitle = convertEmoticonsAndShortcodes(note.title || 'Catatan Tanpa Judul');
 
-  const dateStr = new Date(note.updated_time || Date.now()).toLocaleDateString('id-ID', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-
   const rawHtmlBody = markdownToHtml(note.body || note.body_html || '', {
     theme: 'light',
     direction: noteDirection,
@@ -1323,9 +1257,8 @@ async function renderHtmlNoteToPdf(note: Note, folderTitle: string = 'Qalam Note
   container.innerHTML = `
     <style>
       * { box-sizing: border-box; }
-      .qalam-pdf-header { margin-bottom: 24px; padding-bottom: 16px; border-bottom: 2px solid #e2e8f0; }
-      .qalam-pdf-title { font-size: 26px; font-weight: 700; color: #0f172a; margin: 0 0 10px 0; line-height: 1.3; }
-      .qalam-pdf-meta { font-size: 11px; color: #64748b; display: flex; flex-wrap: wrap; gap: 16px; }
+      .qalam-pdf-title { font-size: 26px; font-weight: 700; color: #0f172a; margin: 0 0 16px 0; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; line-height: 1.3; }
+      p { font-size: ${baseFontSize}; }
       
       /* BiDi & Arabic typography */
       [dir="rtl"] {
@@ -1394,19 +1327,12 @@ async function renderHtmlNoteToPdf(note: Note, folderTitle: string = 'Qalam Note
       table, figure, img, pre, .qalam-callout, .qalam-math-block { page-break-inside: avoid; break-inside: avoid; }
       h1, h2, h3, h4, h5, h6 { page-break-after: avoid; break-after: avoid; }
     </style>
-    <div class="qalam-pdf-header">
-      <h1 class="qalam-pdf-title" ${isTitleRtl ? 'dir="rtl"' : 'dir="ltr"'}>${escapeHtml(cleanTitle)}</h1>
-      <div class="qalam-pdf-meta">
-        <span>📂 <strong>Folder:</strong> ${escapeHtml(folderTitle)}</span>
-        <span>🕒 <strong>Diperbarui:</strong> ${escapeHtml(dateStr)}</span>
-        ${note.tags && note.tags.length > 0 ? `<span>🏷️ <strong>Tag:</strong> #${escapeHtml(note.tags.join(', #'))}</span>` : ''}
-      </div>
-    </div>
+    <h1 class="qalam-pdf-title" ${isTitleRtl ? 'dir="rtl"' : 'dir="ltr"'}>${escapeHtml(cleanTitle)}</h1>
     <div class="qalam-pdf-body">
       ${rawHtmlBody}
     </div>
     <div class="qalam-pdf-footer" style="margin-top: 36px; padding-top: 14px; border-top: 1px solid #e2e8f0; font-size: 11px; color: #94a3b8; text-align: center;">
-      Diterbitkan dari <a href="https://qalam-note.aiprojek01.my.id/" style="color: #2563eb; text-decoration: underline; font-weight: 600;">Qalam Note (https://qalam-note.aiprojek01.my.id/)</a>
+      Diterbitkan dari <a href="https://qalam-note.aiprojek01.my.id/" style="color: #2563eb; text-decoration: underline; font-weight: 600;">Qalam Note</a>
     </div>
   `;
 
@@ -1604,10 +1530,22 @@ async function renderHtmlNoteToPdf(note: Note, folderTitle: string = 'Qalam Note
  * Renders headings, tables, blockquotes, checklists, code blocks, and math formulas.
  * Safely renders Arabic script via 2D Canvas so it never outputs Latin-1 mojibake bytes.
  */
-function generateVectorNotePdfBlob(note: Note, folderTitle: string = 'Qalam Note'): Blob {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const pageWidth = 210;
-  const pageHeight = 297;
+function generateVectorNotePdfBlob(note: Note, folderTitle: string = 'Qalam Note', options?: ExportDocumentOptions): Blob {
+  const pageSize = options?.pageSize || 'a4';
+  const orientation = options?.orientation || 'portrait';
+  const fontSizeOpt = options?.fontSize || 'normal';
+
+  const pdfDims: Record<string, [number, number]> = {
+    a4: [210, 297],
+    letter: [215.9, 279.4],
+    legal: [215.9, 355.6],
+    a5: [148.5, 210],
+  };
+  const [dimW, dimH] = pdfDims[pageSize] || pdfDims.a4;
+  const pageWidth = orientation === 'landscape' ? dimH : dimW;
+  const pageHeight = orientation === 'landscape' ? dimW : dimH;
+
+  const doc = new jsPDF({ orientation, unit: 'mm', format: [pageWidth, pageHeight] });
   const margin = 14;
   const contentWidth = pageWidth - margin * 2;
   const maxPageY = pageHeight - 18;
@@ -2039,48 +1977,69 @@ function generateVectorNotePdfBlob(note: Note, folderTitle: string = 'Qalam Note
  * Generates a clean, multi-page PDF document Blob.
  * Correctly renders Arabic script, KaTeX math, callouts, tables, checklists, and images.
  */
-export async function generateNotePdfBlob(note: Note, folderTitle: string = 'Qalam Note'): Promise<Blob> {
+export async function generateNotePdfBlob(
+  note: Note,
+  folderTitle: string = 'Qalam Note',
+  options?: ExportDocumentOptions
+): Promise<Blob> {
   if (!note) {
     return new Blob([], { type: 'application/pdf' });
   }
 
   if (typeof document !== 'undefined') {
     try {
-      return await renderHtmlNoteToPdf(note, folderTitle);
+      return await renderHtmlNoteToPdf(note, folderTitle, options);
     } catch (err) {
       console.warn('HTML-to-Canvas PDF failed, falling back to vector engine:', err);
     }
   }
 
-  return generateVectorNotePdfBlob(note, folderTitle);
+  return generateVectorNotePdfBlob(note, folderTitle, options);
 }
 
 /**
  * Directly renders and downloads a PDF file without opening the browser's printer dialog
  */
-export async function exportNoteToPdfDirect(note: Note, folderTitle: string = 'Qalam Note'): Promise<void> {
+export async function exportNoteToPdfDirect(
+  note: Note,
+  folderTitle: string = 'Qalam Note',
+  options?: ExportDocumentOptions
+): Promise<void> {
   if (!note) return;
   const fileName = `${sanitizeFileName(note.title, 'catatan')}.pdf`;
-  const blob = await generateNotePdfBlob(note, folderTitle);
+  const blob = await generateNotePdfBlob(note, folderTitle, options);
   downloadBlob(blob, fileName);
 }
 
 /**
  * Backward compatibility alias: defaults to direct PDF export
  */
-export async function exportNoteToPdf(note: Note, folderTitle: string = 'Qalam Note'): Promise<void> {
-  await exportNoteToPdfDirect(note, folderTitle);
+export async function exportNoteToPdf(
+  note: Note,
+  folderTitle: string = 'Qalam Note',
+  options?: ExportDocumentOptions
+): Promise<void> {
+  await exportNoteToPdfDirect(note, folderTitle, options);
 }
 
 /**
  * Prints or exports note via browser printer dialog
  */
-export function exportNoteToPrint(note: Note, folderTitle: string = 'Qalam Note'): void {
+export function exportNoteToPrint(
+  note: Note,
+  folderTitle: string = 'Qalam Note',
+  options?: ExportDocumentOptions
+): void {
   if (!note) return;
 
   const noteDirection = getNoteDirection(note);
   const isTitleRtl = isBlockRTL(note.title);
   const htmlBody = markdownToHtml(note.body || '', { theme: 'light', direction: noteDirection });
+
+  const pageSize = options?.pageSize || 'a4';
+  const orientation = options?.orientation || 'portrait';
+  const fontSizeMap = { small: '11px', normal: '13px', large: '16px', xlarge: '20px' };
+  const baseFontSize = fontSizeMap[options?.fontSize || 'normal'];
 
   let printFrame = document.getElementById('qalam-print-frame') as HTMLIFrameElement | null;
   if (!printFrame) {
@@ -2104,19 +2063,18 @@ export function exportNoteToPrint(note: Note, folderTitle: string = 'Qalam Note'
   <!-- KaTeX Math Engine Stylesheet -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" crossorigin="anonymous" />
   <style>
-    @page { margin: 15mm; size: auto; }
+    @page { margin: 15mm; size: ${pageSize} ${orientation}; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Amiri", "Scheherazade New", "Noto Naskh Arabic", "Traditional Arabic", Tahoma, Arial, sans-serif;
       color: #0f172a;
       background: #ffffff;
       line-height: 1.65;
-      font-size: 13px;
+      font-size: ${baseFontSize};
       margin: 0;
       padding: 16px;
     }
-    .print-header { border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 20px; }
-    .print-title { font-size: 24px; font-weight: 700; color: #0f172a; margin: 0 0 6px 0; }
-    .print-meta { font-size: 11px; color: #64748b; display: flex; gap: 16px; }
+    .print-title { font-size: 24px; font-weight: 700; color: #0f172a; margin: 0 0 16px 0; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; }
+    p { font-size: ${baseFontSize}; }
     [dir="rtl"] {
       direction: rtl !important;
       text-align: right !important;
@@ -2145,14 +2103,7 @@ export function exportNoteToPrint(note: Note, folderTitle: string = 'Qalam Note'
   </style>
 </head>
 <body>
-  <div class="print-header">
-    <h1 class="print-title" ${isTitleRtl ? 'dir="rtl"' : 'dir="ltr"'}>${escapeHtml(note.title || 'Catatan Tanpa Judul')}</h1>
-    <div class="print-meta">
-      <span>📂 <strong>Folder:</strong> ${escapeHtml(folderTitle)}</span>
-      <span>🕒 <strong>Diperbarui:</strong> ${new Date(note.updated_time).toLocaleString()}</span>
-      ${note.tags && note.tags.length > 0 ? `<span>🏷️ <strong>Tag:</strong> #${escapeHtml(note.tags.join(', #'))}</span>` : ''}
-    </div>
-  </div>
+  <h1 class="print-title" ${isTitleRtl ? 'dir="rtl"' : 'dir="ltr"'}>${escapeHtml(note.title || 'Catatan Tanpa Judul')}</h1>
   <div class="print-body">
     ${htmlBody}
   </div>

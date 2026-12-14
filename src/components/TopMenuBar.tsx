@@ -23,6 +23,7 @@ import {
   CalendarDays,
   Copy,
   Kanban,
+  MessageSquarePlus,
 } from 'lucide-react';
 
 import type { AppLanguage } from '../types';
@@ -62,6 +63,7 @@ interface TopMenuBarProps {
   onOpenDailyCalendar?: () => void;
   onOpenKanban?: () => void;
   onCopyMarkdown?: () => void;
+  onOpenFeedback?: () => void;
   language?: AppLanguage;
   theme?: string;
 }
@@ -100,6 +102,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   onOpenSRS,
   onOpenDailyCalendar,
   onOpenKanban,
+  onOpenFeedback,
   language = 'id',
   theme = 'qalam-dark',
 }) => {
@@ -653,6 +656,24 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                       </>
                     )}
                   </button>
+                )}
+
+                {onOpenFeedback && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onOpenFeedback();
+                        setActiveMenu(null);
+                      }}
+                      className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 text-blue-300"
+                    >
+                      <MessageSquarePlus className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
+                      <span>{t.feedback_modal_title}</span>
+                    </button>
+                    <div className="border-t border-slate-700 my-1" role="separator" />
+                  </>
                 )}
 
                 <button

@@ -105,6 +105,8 @@ Untuk melakukan deploy pada **Cloudflare Pages**:
 - **Environment variable** (opsional): `NODE_VERSION=22`
 
 > **Catatan**: Repositori menggunakan `package-lock.json` standar npm agar kompatibel dengan lingkungan build CI/CD Cloudflare Pages, Vercel, dan Netlify tanpa kendala versi lockfile.
+>
+> **Telemetri Anonim, Pesan Pengguna & Laporan Error Mandiri**: Lihat panduan konfigurasi lengkap Cloudflare Pages Function, Worker proxy, dan Google Apps Script pada [`docs/TELEMETRY.md`](docs/TELEMETRY.md).
 
 ---
 

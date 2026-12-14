@@ -29,6 +29,7 @@ import {
   CalendarDays,
   Kanban,
   Globe,
+  MessageSquarePlus,
 } from 'lucide-react';
 import type { Folder, Tag, AppLanguage, Note } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -90,6 +91,7 @@ interface SidebarProps {
   onOpenKanban?: () => void;
   onCreateNoteInFolder?: (folderId: string, isTodo?: boolean) => void;
   onCreateKanbanInFolder?: (folderId: string) => void;
+  onOpenFeedback?: () => void;
   language?: AppLanguage;
   theme?: string;
 }
@@ -807,6 +809,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenKanban,
   onCreateNoteInFolder,
   onCreateKanbanInFolder,
+  onOpenFeedback,
   language = 'id',
   theme,
 }) => {
@@ -942,6 +945,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }`}
             >
               {isVaultUnlocked ? <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" /> : <Lock className="w-3.5 h-3.5" aria-hidden="true" />}
+            </button>
+          )}
+          {onOpenFeedback && (
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              title={t.about_feedback_label}
+              aria-label={t.about_feedback_label}
+              className="p-1 rounded text-slate-400 hover:text-blue-400 hover:bg-slate-700/50 transition"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
           <button

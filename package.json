@@ -18,7 +18,7 @@
     "lint": "tsc --noEmit",
     "lint:a11y": "eslint src",
     "test:a11y": "vitest run tests/a11y.test.tsx",
-    "test": "vitest run tests/e2ee.test.ts tests/syncConflict.test.ts tests/a11y.test.tsx src/utils/markdown.roundtrip.test.ts src/utils/markdown.security.test.ts && tsx --test tests/publishAuth.test.mjs"
+    "test": "vitest run tests/e2ee.test.ts tests/syncConflict.test.ts tests/telemetry.test.ts tests/errorRecorder.test.ts tests/a11y.test.tsx src/utils/markdown.roundtrip.test.ts src/utils/markdown.security.test.ts && tsx --test tests/publishAuth.test.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

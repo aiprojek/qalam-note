@@ -1,0 +1,12 @@
+name = "qalam-note-telemetry-proxy"
+main = "telemetry-worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+REQUIRE_WORKER_SECRET = "true"
+ALLOWED_ORIGINS = "https://qalam-note.aiprojek01.my.id"
+
+# Set secrets via CLI or Cloudflare Dashboard:
+# npx wrangler secret put GAS_WEBHOOK_URL
+# npx wrangler secret put GAS_SHARED_SECRET
+# npx wrangler secret put WORKER_SHARED_SECRET

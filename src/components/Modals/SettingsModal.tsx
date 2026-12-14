@@ -43,6 +43,7 @@ import {
   Eye,
   EyeOff,
   History,
+  MessageSquarePlus,
 } from 'lucide-react';
 import type { AppSettings, DateFormatOption, TimeFormatOption, AppLanguage, SyncConfig, PublishProviderType, E2EEConfig, Note } from '../../types';
 import { PUBLISH_PROVIDERS } from '../../services/publishBackends';
@@ -104,6 +105,7 @@ interface SettingsModalProps {
   onExportObsidianVault?: () => Promise<void> | void;
   onKdfUpgradeComplete?: (newE2EE: E2EEConfig, decryptedNotes: Note[]) => void;
   onSyncBackupRestored?: (noteTitle: string) => Promise<void> | void;
+  onOpenFeedback?: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -122,6 +124,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onExportObsidianVault,
   onKdfUpgradeComplete,
   onSyncBackupRestored,
+  onOpenFeedback,
 }) => {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [formSettings, setFormSettings] = useState<AppSettings>(JSON.parse(JSON.stringify(settings)));
@@ -3141,6 +3144,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </a>
                 </div>
 
+                {onOpenFeedback && (
+                  <button
+                    type="button"
+                    onClick={onOpenFeedback}
+                    className={`w-full p-3.5 rounded-xl border flex items-center justify-between gap-3 transition text-left group ${
+                      isLight
+                        ? 'bg-blue-50/70 hover:bg-blue-100/70 border-blue-200/90 text-blue-950'
+                        : 'bg-blue-950/25 hover:bg-blue-950/45 border-blue-800/50 text-blue-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-blue-500/15 text-blue-500 group-hover:scale-105 transition-transform">
+                        <MessageSquarePlus className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-xs leading-tight">
+                          {t.about_feedback_label}
+                        </div>
+                        <p className={`text-[11px] truncate mt-0.5 ${isLight ? 'text-blue-800/80' : 'text-blue-200/75'}`}>
+                          {t.about_feedback_sub}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-semibold shrink-0">
+                      {t.feedback_modal_title}
+                    </span>
+                  </button>
+                )}
+
                 {/* Minimalist Metadata & Status Grid */}
                 <div className={`p-4 rounded-xl border transition-colors ${
                   isLight ? 'bg-slate-50/50 border-slate-200/80' : 'bg-slate-900/40 border-slate-800/80'
@@ -3181,10 +3213,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <p className={`text-[11px] font-medium ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
                         Web Crypto AES-GCM 256-bit
                       </p>
-                      <p className="text-[11px] text-slate-400">
-                        {formSettings.language === 'id'
-                          ? '100% tersimpan di peramban, tanpa pelacak atau telemetri'
-                          : '100% stored in browser, zero telemetry or tracking'}
+                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                        {t.about_privacy_desc}
                       </p>
                     </div>
 

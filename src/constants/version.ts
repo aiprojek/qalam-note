@@ -21,6 +21,8 @@ export const FSF_URL = 'https://www.fsf.org';
 export const DONATION_URL = 'https://lynk.id/aiprojek/s/bvBJvdA';
 export const TELEGRAM_URL = 'https://t.me/aiprojek_community/32#';
 export const GITHUB_REPO_URL = 'https://github.com/aiprojek/qalam-note';
+export const SUPPORT_EMAIL =
+  (typeof import.meta !== 'undefined' && String((import.meta as any).env?.VITE_SUPPORT_EMAIL || '').trim()) || '';
 
 export const APP_CHANGELOG: ChangelogItem[] = [
   {

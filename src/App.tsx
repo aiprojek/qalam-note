@@ -107,6 +107,15 @@ import { isTagOrSubtag } from './utils/tagHierarchy';
 import { globalSearchEngine, type SearchResultItem } from './utils/searchEngine';
 import { exportToObsidianVaultZip, importVaultZip } from './utils/vaultBackup';
 import { ConflictCompareModal } from './components/Modals/ConflictCompareModal';
+import { FeedbackModal } from './components/Modals/FeedbackModal';
+import { ErrorReportModal } from './components/Modals/ErrorReportModal';
+import { sendAppOpenPing } from './services/telemetryService';
+import {
+  subscribeToCapturedErrors,
+  dismissCapturedError,
+  recordBreadcrumb,
+  type CapturedErrorReport,
+} from './services/errorRecorder';
 import { getT } from './utils/i18n';
 
 
@@ -195,6 +204,8 @@ export default function App() {
   const [isKanbanOpen, setIsKanbanOpen] = useState(false);
 
   const [conflictCompareTarget, setConflictCompareTarget] = useState<Note | null>(null);
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const [capturedErrorReport, setCapturedErrorReport] = useState<CapturedErrorReport | null>(null);
 
   // Floating Toast Notification State
   const [toast, setToast] = useState<{
@@ -606,6 +617,86 @@ export default function App() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Anonymous telemetry app-open pings (at most 1 per app open session / day rollover / reconnect)
+  useEffect(() => {
+    let isDisposed = false;
+    const capAppPlugin = (window as any)?.Capacitor?.Plugins?.App;
+    let capAppListenerHandle: { remove?: () => Promise<void> | void } | null = null;
+
+    const initialTimer = setTimeout(() => {
+      if (!isDisposed) {
+        void sendAppOpenPing();
+      }
+    }, 2500);
+
+    const handleOnline = () => {
+      if (!isDisposed) {
+        void sendAppOpenPing();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (!isDisposed && document.visibilityState === 'visible') {
+        void sendAppOpenPing();
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    if (capAppPlugin && typeof capAppPlugin.addListener === 'function') {
+      try {
+        const listenerRes = capAppPlugin.addListener('appStateChange', (state: { isActive?: boolean }) => {
+          if (!isDisposed && state?.isActive) {
+            void sendAppOpenPing();
+          }
+        });
+        if (listenerRes && typeof listenerRes.then === 'function') {
+          listenerRes
+            .then((handle: { remove?: () => Promise<void> | void }) => {
+              if (isDisposed) {
+                void handle?.remove?.();
+              } else {
+                capAppListenerHandle = handle;
+              }
+            })
+            .catch(() => {});
+        } else if (listenerRes && typeof listenerRes.remove === 'function') {
+          capAppListenerHandle = listenerRes;
+        }
+      } catch {
+        // Ignore Capacitor plugin unavailability
+      }
+    }
+
+    return () => {
+      isDisposed = true;
+      clearTimeout(initialTimer);
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      try {
+        void capAppListenerHandle?.remove?.();
+      } catch {
+        // Ignore cleanup errors
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    return subscribeToCapturedErrors((report) => {
+      setCapturedErrorReport(report);
+    });
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('qalam_language', settings.language);
+      localStorage.setItem('qalam_theme', settings.theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [settings.language, settings.theme]);
 
   // Robust Inactivity Auto-Lock Timer for Encrypted E2EE Vault
   const lastUserActivityRef = useRef<number>(Date.now());
@@ -1645,6 +1736,7 @@ export default function App() {
       return;
     }
     if (isSyncing) return;
+    recordBreadcrumb('sync', `Started sync (${settings.sync.target})`);
     setIsSyncing(true);
     setSyncMessage(settings.language === 'id' ? 'Menghubungkan sinkronisasi...' : 'Synchronising...');
 
@@ -2537,6 +2629,8 @@ export default function App() {
     isSRSOpen ||
     isOCROpen ||
     isKanbanOpen ||
+    isFeedbackOpen ||
+    Boolean(capturedErrorReport) ||
     Boolean(conflictCompareTarget);
 
   return (
@@ -2605,6 +2699,7 @@ export default function App() {
           onOpenSRS={() => setIsSRSOpen(true)}
           onOpenDailyCalendar={() => setIsDailyCalendarOpen(true)}
           onOpenKanban={() => setIsKanbanOpen(true)}
+          onOpenFeedback={() => setIsFeedbackOpen(true)}
           language={settings.language}
           theme={settings.theme}
         />
@@ -2645,6 +2740,7 @@ export default function App() {
             setSettingsInitialTab(tab || 'general');
             setIsSettingsOpen(true);
           }}
+          onOpenFeedback={() => setIsFeedbackOpen(true)}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           onOpenDailyNote={handleOpenDailyNote}
           onOpenGraphView={() => setIsGraphViewOpen(true)}
@@ -2768,6 +2864,7 @@ export default function App() {
                   onOpenKanban={() => setIsKanbanOpen(true)}
                   onCreateNoteInFolder={handleCreateNoteInFolder}
                   onCreateKanbanInFolder={handleCreateKanbanNote}
+                  onOpenFeedback={() => setIsFeedbackOpen(true)}
                   language={settings.language}
                   theme={settings.theme}
                 />
@@ -2993,6 +3090,7 @@ export default function App() {
                         onOpenKanban={() => setIsKanbanOpen(true)}
                         onCreateNoteInFolder={handleCreateNoteInFolder}
                         onCreateKanbanInFolder={handleCreateKanbanNote}
+                        onOpenFeedback={() => setIsFeedbackOpen(true)}
                         language={settings.language}
                         theme={settings.theme}
                       />
@@ -3228,6 +3326,7 @@ export default function App() {
                       onOpenKanban={() => setIsKanbanOpen(true)}
                       onCreateNoteInFolder={handleCreateNoteInFolder}
                       onCreateKanbanInFolder={handleCreateKanbanNote}
+                      onOpenFeedback={() => setIsFeedbackOpen(true)}
                       language={settings.language}
                       theme={settings.theme}
                     />
@@ -3440,6 +3539,10 @@ export default function App() {
           onSyncBackupRestored={async () => {
             await refreshNotesAndFolders();
             handleShowToast(getT(settings.language).sync_backup_restored_toast, 'success');
+          }}
+          onOpenFeedback={() => {
+            setIsSettingsOpen(false);
+            setIsFeedbackOpen(true);
           }}
         />
       )}
@@ -3709,6 +3812,10 @@ export default function App() {
           setIsCommandPaletteOpen(false);
           setIsKanbanOpen(true);
         }}
+        onOpenFeedback={() => {
+          setIsCommandPaletteOpen(false);
+          setIsFeedbackOpen(true);
+        }}
         language={settings.language}
       />
 
@@ -3871,6 +3978,25 @@ export default function App() {
         onUseConflictCopy={handleUseConflictCopy}
         onDeleteConflictCopy={handleDeleteConflictCopy}
         onClose={() => setConflictCompareTarget(null)}
+      />
+
+      {/* Anonymous Telemetry Feedback / Bug Report Modal */}
+      <FeedbackModal
+        isOpen={isFeedbackOpen}
+        onClose={() => setIsFeedbackOpen(false)}
+        onSuccessToast={(msg) => handleShowToast(msg, 'success')}
+        language={settings.language}
+        theme={settings.theme}
+      />
+
+      {/* Automatic Error & Breadcrumb Consent Modal */}
+      <ErrorReportModal
+        report={capturedErrorReport}
+        onClose={dismissCapturedError}
+        onReloadApp={() => window.location.reload()}
+        onSuccessToast={(msg) => handleShowToast(msg, 'success')}
+        language={settings.language}
+        theme={settings.theme}
       />
 
       {/* Real-time PWA Offline State Indicator */}

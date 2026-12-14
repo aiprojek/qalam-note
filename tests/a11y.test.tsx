@@ -8,6 +8,8 @@ import { NoteList } from '../src/components/NoteList';
 import { Sidebar } from '../src/components/Sidebar';
 import { SettingsModal } from '../src/components/Modals/SettingsModal';
 import { UnlockVaultModal } from '../src/components/Modals/UnlockVaultModal';
+import { FeedbackModal } from '../src/components/Modals/FeedbackModal';
+import { ErrorReportModal } from '../src/components/Modals/ErrorReportModal';
 import { EditorToolbar } from '../src/components/Editor/EditorToolbar';
 import { DEFAULT_SETTINGS } from '../src/db';
 import type { E2EEConfig, Folder, Note, Tag } from '../src/types';
@@ -357,6 +359,87 @@ describe('WCAG 2.1 AA Automated Accessibility Audit (vitest-axe)', () => {
       />
     );
 
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('FeedbackModal has no axe accessibility violations in dark and light themes', async () => {
+    const { container, rerender } = render(
+      <FeedbackModal
+        isOpen={true}
+        onClose={vi.fn()}
+        onSuccessToast={vi.fn()}
+        language="id"
+        theme="qalam-dark"
+      />
+    );
+
+    const dialog = within(container).getByRole('dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(
+      <FeedbackModal
+        isOpen={true}
+        onClose={vi.fn()}
+        onSuccessToast={vi.fn()}
+        language="en"
+        theme="qalam-light"
+      />
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('ErrorReportModal has no axe accessibility violations in dark and light themes', async () => {
+    const sampleReport = {
+      id: 'err-sample-1',
+      timestamp: now,
+      source: 'window_error' as const,
+      name: 'TypeError',
+      message: 'Cannot read properties of null',
+      stack: 'TypeError: Cannot read properties of null\n  at renderNote (App.tsx:100)',
+      breadcrumbs: [
+        {
+          timestamp: now - 3000,
+          timeLabel: '07:30:01',
+          category: 'ui' as const,
+          message: 'Clicked button: Export PDF',
+        },
+        {
+          timestamp: now - 1000,
+          timeLabel: '07:30:03',
+          category: 'error' as const,
+          message: 'TypeError: Cannot read properties of null',
+        },
+      ],
+      occurrences: 1,
+      isFatalRender: true,
+    };
+
+    const { container, rerender } = render(
+      <ErrorReportModal
+        report={sampleReport}
+        onClose={vi.fn()}
+        onReloadApp={vi.fn()}
+        onSuccessToast={vi.fn()}
+        language="id"
+        theme="qalam-dark"
+      />
+    );
+
+    const dialog = within(container).getByRole('dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(
+      <ErrorReportModal
+        report={sampleReport}
+        onClose={vi.fn()}
+        onReloadApp={vi.fn()}
+        onSuccessToast={vi.fn()}
+        language="en"
+        theme="qalam-light"
+      />
+    );
     expect(await axe(container)).toHaveNoViolations();
   });
 });

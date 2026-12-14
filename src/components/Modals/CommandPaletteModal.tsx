@@ -26,6 +26,7 @@ import {
   GraduationCap,
   CalendarDays,
   Kanban,
+  MessageSquarePlus,
 } from 'lucide-react';
 import type { Note, Folder, AppLanguage } from '../../types';
 
@@ -66,6 +67,7 @@ interface CommandPaletteModalProps {
   onOpenDailyCalendar?: () => void;
   onOpenKanban?: () => void;
   onNewKanban?: () => void;
+  onOpenFeedback?: () => void;
   language?: AppLanguage;
 }
 
@@ -97,6 +99,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenSRS,
   onOpenDailyCalendar,
   onOpenKanban,
+  onOpenFeedback,
   language = 'id',
 }) => {
   const [query, setQuery] = useState('');
@@ -270,7 +273,14 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       shortcut: 'Ctrl+Shift+K',
       action: () => { onClose(); onOpenKanban(); },
     }] : []),
-  ], [isId, onClose, onNewNote, onNewTodo, onOpenDailyNote, onOpenGraphView, onOpenTemplates, onExportPdf, onExportMarkdown, onOpenVoiceRecorder, onOpenDrawingCanvas, onOpenRevisionHistory, onToggleReadingMode, onToggleTheme, onSync, onToggleVaultLock, onOpenSettings, onToggleSplitScreen, onOpenOCR, onOpenSRS, onOpenDailyCalendar, onOpenKanban]);
+    ...(onOpenFeedback ? [{
+      id: 'send_feedback',
+      title: t.about_feedback_label,
+      category: isId ? 'Bantuan' : 'Help',
+      icon: MessageSquarePlus,
+      action: () => { onClose(); onOpenFeedback(); },
+    }] : []),
+  ], [isId, t.about_feedback_label, onClose, onNewNote, onNewTodo, onNewKanban, onOpenDailyNote, onOpenGraphView, onOpenTemplates, onExportPdf, onExportMarkdown, onOpenVoiceRecorder, onOpenDrawingCanvas, onOpenRevisionHistory, onToggleReadingMode, onToggleTheme, onSync, onToggleVaultLock, onOpenSettings, onToggleSplitScreen, onOpenOCR, onOpenSRS, onOpenDailyCalendar, onOpenKanban, onOpenFeedback]);
 
   // Filter actions and notes based on search query
   const filteredActions = useMemo(() => {

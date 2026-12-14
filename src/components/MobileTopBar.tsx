@@ -25,6 +25,7 @@ import {
   Download,
   FileDown,
   Kanban,
+  MessageSquarePlus,
 } from 'lucide-react';
 import type { Note, AppLanguage, NoteSortField, NoteSortOrder } from '../types';
 import { QalamIcon } from './icons/QalamIcon';
@@ -50,6 +51,7 @@ interface MobileTopBarProps {
   onSync: () => void;
   isSyncing: boolean;
   onOpenSettings: () => void;
+  onOpenFeedback?: () => void;
   // New productivity actions
   onOpenCommandPalette?: () => void;
   onOpenDailyNote?: () => void;
@@ -95,6 +97,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
   onSync,
   isSyncing,
   onOpenSettings,
+  onOpenFeedback,
   onOpenCommandPalette,
   onOpenDailyNote,
   onOpenGraphView,
@@ -208,6 +211,18 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             >
               <RefreshCw className={`w-4 h-4 text-slate-300 ${isSyncing ? 'animate-spin text-blue-400' : ''}`} aria-hidden="true" />
             </button>
+
+            {onOpenFeedback && (
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                aria-label={t.about_feedback_label}
+                title={t.about_feedback_label}
+                className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-blue-400 hover:bg-slate-800/80 active:scale-95 transition"
+              >
+                <MessageSquarePlus className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
 
             <button
               type="button"

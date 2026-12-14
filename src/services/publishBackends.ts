@@ -166,7 +166,7 @@ export default {
         return jsonRes({
           status: "active",
           service: "Qalam Note Cloudflare Publishing & Sync Service",
-          version: "1.8.1",
+          version: "1.9.0",
           timestamp: Date.now(),
         });
       }
@@ -475,7 +475,7 @@ app.get('/', (req, res) => {
     return res.json({ success: true, wiki });
   }
 
-  return res.json({ status: 'ok', service: 'Qalam Custom Server', version: '1.8.1' });
+  return res.json({ status: 'ok', service: 'Qalam Custom Server', version: '1.9.0' });
 });
 
 // POST: Publikasi & Cabut Catatan / Wiki / Sinkronisasi Vault (Wajib Auth)

@@ -2024,7 +2024,7 @@ export async function alignAndDeduplicatePresetNotes(
   }
 }
 
-export const PRENOTE_CURRICULUM_VERSION = '1.8.1';
+export const PRENOTE_CURRICULUM_VERSION = '1.9.0';
 
 
 /**

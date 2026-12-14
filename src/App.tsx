@@ -55,6 +55,7 @@ import { RevisionHistoryModal } from './components/Modals/RevisionHistoryModal';
 import { AudioRecordModal } from './components/Modals/AudioRecordModal';
 import { DrawingModal } from './components/Modals/DrawingModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { PublicReaderView } from './components/PublicReaderView';
 import type { RemotePublishedNote } from './components/PublicReaderView';
 import { PublicWikiReaderView } from './components/PublicWikiReaderView';
@@ -4001,6 +4002,9 @@ export default function App() {
 
       {/* Real-time PWA Offline State Indicator */}
       <OfflineIndicator language={settings.language} />
+
+      {/* New App Version Available Reload Notification */}
+      <AppUpdateBanner language={settings.language} theme={settings.theme} />
 
       {/* Floating Action & Copy Feedback Toast Notification */}
       <Toast

@@ -10,6 +10,7 @@ import { SettingsModal } from '../src/components/Modals/SettingsModal';
 import { UnlockVaultModal } from '../src/components/Modals/UnlockVaultModal';
 import { FeedbackModal } from '../src/components/Modals/FeedbackModal';
 import { ErrorReportModal } from '../src/components/Modals/ErrorReportModal';
+import { AppUpdateBanner } from '../src/components/AppUpdateBanner';
 import { EditorToolbar } from '../src/components/Editor/EditorToolbar';
 import { DEFAULT_SETTINGS } from '../src/db';
 import type { E2EEConfig, Folder, Note, Tag } from '../src/types';
@@ -436,6 +437,32 @@ describe('WCAG 2.1 AA Automated Accessibility Audit (vitest-axe)', () => {
         onClose={vi.fn()}
         onReloadApp={vi.fn()}
         onSuccessToast={vi.fn()}
+        language="en"
+        theme="qalam-light"
+      />
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('AppUpdateBanner has no axe accessibility violations in dark and light themes', async () => {
+    const { container, rerender } = render(
+      <AppUpdateBanner
+        forceVisible={true}
+        onReload={vi.fn()}
+        onDismiss={vi.fn()}
+        language="id"
+        theme="qalam-dark"
+      />
+    );
+
+    expect(within(container).getByRole('status')).toBeTruthy();
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(
+      <AppUpdateBanner
+        forceVisible={true}
+        onReload={vi.fn()}
+        onDismiss={vi.fn()}
         language="en"
         theme="qalam-light"
       />

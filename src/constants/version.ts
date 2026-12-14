@@ -11,8 +11,8 @@ export interface ChangelogItem {
   };
 }
 
-export const APP_VERSION = '1.8.1';
-export const APP_BUILD_DATE = '2026-12-05';
+export const APP_VERSION = '1.9.0';
+export const APP_BUILD_DATE = '2026-12-13';
 export const APP_LICENSE_NAME = 'GNU General Public License v3.0';
 export const APP_LICENSE_SHORT = 'GNU GPL v3';
 export const APP_LICENSE_URL = 'https://www.gnu.org/licenses/gpl-3.0.html';
@@ -25,6 +25,30 @@ export const SUPPORT_EMAIL =
   (typeof import.meta !== 'undefined' && String((import.meta as any).env?.VITE_SUPPORT_EMAIL || '').trim()) || '';
 
 export const APP_CHANGELOG: ChangelogItem[] = [
+  {
+    version: '1.9.0',
+    date: '2026-12-13',
+    title: {
+      id: 'Pembaruan v1.9.0: Form Pesan & Masukan, Perekaman Bug Otomatis (Flight Recorder), Opsi Lanjutan Ekspor Dokumen, Notifikasi Pembaruan Aplikasi & Perbaikan Bug Minor',
+      en: 'v1.9.0 Milestone Release: Feedback & Message Form, Automatic Bug Flight Recorder, Advanced Export Options, App Update Reload Notification & Minor Bug Fixes',
+    },
+    highlights: {
+      id: [
+        'Form Pesan & Masukan Terintegrasi (FeedbackModal): Pengguna kini dapat mengirim pesan, saran fitur, maupun laporan bug langsung dari menu Pengaturan, Bilah Atas, Sidebar, maupun Command Palette dengan metadata versi aplikasi dan tipe perangkat ringkas tanpa menyertakan isi catatan atau data pribadi.',
+        'Perekaman Bug & Kronologi Sesi Otomatis (Error Flight Recorder): Sistem perekaman di memori menangkap error runtime, penolakan promise, dan error render React beserta hingga 25 aktivitas terakhir sebelum error terjadi, lengkap dengan penyaringan token/kata sandi otomatis serta modal konfirmasi persetujuan pengguna sebelum laporan dikirim.',
+        'Opsi Lanjutan Ekspor Dokumen (Advanced Export Options): Menambahkan pengaturan granular per-ekspor pada Modal Ekspor (PDF, HTML, DOCX, Markdown) untuk mengontrol penyertaan metadata catatan, gaya halaman, hasil HTML bersih tanpa blok info folder/waktu/tag, serta tautan aplikasi lengkap pada footer PDF.',
+        'Notifikasi Pembaruan Versi Aplikasi Otomatis: Mengubah registrasi PWA Service Worker ke mode prompt dengan pengecekan berkala serta saat tab aktif kembali, menghadirkan banner notifikasi dengan tombol Muat Ulang agar versi terbaru segera termuat ke pengguna.',
+        'Perbaikan Bug Minor & Stabilitas Build: Memperbaiki galat TypeError: setting getter-only property "fetch" pada peramban ketat (seperti Firefox), merapikan tampilan metadata di modal pesan & laporan bug, menyusun dokumentasi telemetri (docs/TELEMETRY.md), serta menyelaraskan dependensi ESLint untuk kelancaran build CI/Cloudflare.',
+      ],
+      en: [
+        'Integrated Feedback & Message Form (FeedbackModal): Users can now send messages, feature suggestions, or bug reports directly from Settings, Top Menu, Sidebar, and Command Palette with compact app version and device type metadata—never including note contents or personal data.',
+        'Automatic Bug & Session Breadcrumb Recorder (Flight Recorder): In-memory error recorder captures runtime exceptions, unhandled promise rejections, and React render crashes alongside up to 25 preceding sanitized events, presenting a review-and-consent modal before sending any report.',
+        'Advanced Document Export Options: Added granular per-export controls in the Export Modal across PDF, HTML, DOCX, and Markdown—supporting clean HTML output free of unwanted metadata headers and a complete application link in PDF footers.',
+        'Automatic App Update Reload Notification: Switched PWA Service Worker registration to prompt mode with periodic and visibility-resume checks, displaying an accessible update banner with a one-click Reload button so users receive new releases promptly.',
+        'Minor Bug Fixes & Build Stability: Fixed TypeError: setting getter-only property "fetch" in strict browser environments, streamlined metadata presentation in feedback and bug report modals, documented privacy-safe telemetry in docs/TELEMETRY.md, and aligned ESLint dependencies for clean CI/Cloudflare builds.',
+      ],
+    },
+  },
   {
     version: '1.8.1',
     date: '2026-12-05',

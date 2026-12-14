@@ -291,7 +291,7 @@ export const TRANSLATIONS = {
     custom_sync_hint: 'Menyimpan berkas sinkronisasi ke folder sync_vault di VPS, Docker, atau server Node.js pribadi Anda.',
     test_cloudflare_sync: 'Uji Koneksi Cloudflare Sync',
     test_custom_sync: 'Uji Koneksi Server Mandiri Sync',
-    restore_prenotes_btn: 'Perbarui & Pulihkan Catatan Panduan (v1.8.1)',
+    restore_prenotes_btn: 'Perbarui & Pulihkan Catatan Panduan (v1.9.0)',
 
     restore_prenotes_desc: 'Memulihkan seluruh panduan resmi Qalam Note terbaru ke folder Selamat Datang tanpa mengubah catatan pribadi Anda.',
     restore_prenotes_success: 'Catatan panduan resmi berhasil dipulihkan dan diperbarui!',
@@ -538,6 +538,12 @@ export const TRANSLATIONS = {
     pwa_ios_step3: '3. Ketuk Tambah di sudut kanan atas.',
     pwa_ios_footer: '⚡ Nikmati akses tanpa internet (offline), peluncuran instan, dan layar penuh!',
     pwa_got_it: 'Mengerti',
+    pwa_update_available_title: 'Versi baru aplikasi tersedia!',
+    pwa_update_available_desc: 'Muat ulang untuk segera memakai pembaruan terbaru.',
+    pwa_update_reload_btn: 'Muat Ulang',
+    pwa_update_reloading: 'Memuat ulang...',
+    pwa_update_later_btn: 'Nanti',
+    pwa_update_dismiss_aria: 'Tutup notifikasi pembaruan aplikasi',
 
     // Accessibility (WCAG 2.1 AA)
     skip_to_content: 'Lewati ke konten utama',
@@ -778,7 +784,7 @@ export const TRANSLATIONS = {
     custom_sync_hint: 'Stores encrypted sync files into sync_vault directory on your private VPS, Docker, or Node.js server.',
     test_cloudflare_sync: 'Test Cloudflare Sync Connection',
     test_custom_sync: 'Test Custom Server Sync Connection',
-    restore_prenotes_btn: 'Update & Restore Preset Guides (v1.8.1)',
+    restore_prenotes_btn: 'Update & Restore Preset Guides (v1.9.0)',
     restore_prenotes_desc: 'Restores all latest official Qalam Note guides into Welcome notebook without modifying your personal notes.',
     restore_prenotes_success: 'Official guide notes successfully restored and updated!',
     webdav_config: 'WebDAV Server Configuration',
@@ -1024,6 +1030,12 @@ export const TRANSLATIONS = {
     pwa_ios_step3: '3. Tap Add in the top-right corner.',
     pwa_ios_footer: '⚡ Enjoy offline access, fast launch, and full screen experience!',
     pwa_got_it: 'Got it',
+    pwa_update_available_title: 'New app version available!',
+    pwa_update_available_desc: 'Reload now to load the latest update.',
+    pwa_update_reload_btn: 'Reload',
+    pwa_update_reloading: 'Reloading...',
+    pwa_update_later_btn: 'Later',
+    pwa_update_dismiss_aria: 'Dismiss application update notification',
 
     // Accessibility (WCAG 2.1 AA)
     skip_to_content: 'Skip to main content',
